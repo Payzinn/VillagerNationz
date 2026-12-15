@@ -1,1 +1,16 @@
-villager-nations-devkit/
+/villager-nations-devkit/
+
+# Gradle, Forge runtime, and generated outputs
+/.gradle/
+/build/
+**/build/
+/run/
+**/run/
+/run-data/
+**/run-data/
+/logs/
+**/logs/
+/saves/
+**/saves/
+/.idea/
+*.iml

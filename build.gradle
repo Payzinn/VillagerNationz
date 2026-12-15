@@ -1,0 +1,16 @@
+plugins {
+    id 'base'
+}
+
+allprojects {
+    group = 'io.github.villagernations'
+    version = providers.gradleProperty('mod_version').get()
+
+    repositories {
+        mavenCentral()
+    }
+}
+
+tasks.named('build') {
+    dependsOn subprojects.collect { "${it.path}:build" }
+}
