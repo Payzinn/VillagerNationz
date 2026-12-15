@@ -1,0 +1,11 @@
+{
+  "config.villagernations.log_diagnostics": "Log client configuration loads",
+  "config.villagernations.log_diagnostics.tooltip": "Log a message when client settings load or reload. Off by default.",
+  "config.villagernations.diagnostic_permission": "Minimum permission level for diagnostics",
+  "config.villagernations.diagnostic_permission.tooltip": "Server permission level for /vn debug and /vn validate (2–4, default 2).",
+  "message.villagernations.unavailable": "The Villager Nations registry is unavailable. Check the server log.",
+  "message.villagernations.debug.enabled": "Registry validation logging enabled for this session.",
+  "message.villagernations.debug.disabled": "Registry validation logging disabled.",
+  "message.villagernations.validate.duplicate": "Registry check failed. A settlement ID appears more than once.",
+  "message.villagernations.validate.valid": "Registry check passed. Storage schema version %1$s."
+}

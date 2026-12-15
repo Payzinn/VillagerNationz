@@ -1,0 +1,11 @@
+{
+  "config.villagernations.log_diagnostics": "Записывать загрузку клиентских настроек в журнал",
+  "config.villagernations.log_diagnostics.tooltip": "Записывать сообщение при загрузке и обновлении клиентских настроек. По умолчанию выключено.",
+  "config.villagernations.diagnostic_permission": "Минимальный уровень прав для диагностики",
+  "config.villagernations.diagnostic_permission.tooltip": "Уровень прав на сервере для /vn debug и /vn validate (от 2 до 4, по умолчанию 2).",
+  "message.villagernations.unavailable": "Реестр Villager Nations недоступен. Проверьте журнал сервера.",
+  "message.villagernations.debug.enabled": "Журналирование проверок реестра включено до конца сеанса.",
+  "message.villagernations.debug.disabled": "Журналирование проверок реестра выключено.",
+  "message.villagernations.validate.duplicate": "Проверка реестра не пройдена. Обнаружен повторяющийся идентификатор поселения.",
+  "message.villagernations.validate.valid": "Проверка реестра пройдена. Версия схемы хранения — %1$s."
+}

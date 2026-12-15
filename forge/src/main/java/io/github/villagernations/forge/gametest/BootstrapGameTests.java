@@ -1,10 +1,18 @@
 package io.github.villagernations.forge.gametest;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.villagernations.api.ApiModule;
+import io.github.villagernations.api.model.SettlementId;
+import io.github.villagernations.api.model.SettlementView;
+import io.github.villagernations.api.model.WorldSnapshot;
 import io.github.villagernations.core.CoreModule;
 import io.github.villagernations.forge.VillagerNationsMod;
+import io.github.villagernations.forge.persistence.RegistryData;
+import java.util.List;
+import java.util.UUID;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.gametest.GameTestHolder;
 
@@ -20,6 +28,71 @@ public final class BootstrapGameTests {
         helper.assertTrue(mods.isLoaded("guardvillagers"), "Guard Villagers missing");
         helper.assertTrue(ApiModule.packageName().equals("io.github.villagernations.api"), "API missing");
         helper.assertTrue(CoreModule.packageName().equals("io.github.villagernations.core"), "Core missing");
+        var server = helper.getLevel().getServer();
+        var api = VillagerNationsMod.api(server).orElseThrow();
+        var before = api.snapshot();
+        var dispatcher = server.getCommands().getDispatcher();
+        var operator = server.createCommandSourceStack().withPermission(4);
+        for (String command : List.of("vn debug", "vn validate", "vn debug")) {
+            try {
+                helper.assertTrue(dispatcher.execute(command, operator) == 1, "Operator command failed");
+            } catch (CommandSyntaxException failure) {
+                throw new AssertionError(command, failure);
+            }
+            try {
+                dispatcher.execute(command, operator.withPermission(1));
+                helper.fail("Unprivileged command accepted");
+            } catch (CommandSyntaxException denied) {
+                helper.assertTrue(denied.getCursor() == 0, "Command should be hidden");
+            }
+        }
+        helper.assertTrue(before.equals(api.snapshot()), "Diagnostics changed registry");
         helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void registryPersistence(GameTestHelper helper) {
+        var data = new RegistryData();
+        var id = new SettlementId(new UUID(1, 2));
+        var entry = new SettlementView(id, "Тест");
+        var state = new WorldSnapshot(new UUID(3, 4), 42, List.of(entry));
+        data.save(state);
+        helper.assertTrue(data.isDirty(), "Initial save must be dirty");
+        var encoded = data.save(new CompoundTag());
+        var restored = RegistryData.decode(encoded);
+        helper.assertTrue(restored.load().orElseThrow().equals(state), "NBT round trip failed");
+        helper.assertTrue(!restored.isDirty(), "Loading marked registry dirty");
+        restored.save(state);
+        helper.assertTrue(!restored.isDirty(), "No-op marked registry dirty");
+        var future = encoded.copy();
+        future.putInt("schemaVersion", RegistryData.SCHEMA_VERSION + 1);
+        reject(helper, future);
+        var missing = encoded.copy();
+        missing.remove("schemaVersion");
+        reject(helper, missing);
+        var corrupt = encoded.copy();
+        corrupt.putString("settlements", "bad");
+        reject(helper, corrupt);
+        try {
+            restored.save(new WorldSnapshot(state.worldId(), 42, List.of(entry, entry)));
+            helper.fail("Duplicate ID accepted");
+        } catch (IllegalArgumentException expected) {
+            helper.assertTrue(!restored.isDirty() && restored.load().orElseThrow().equals(state),
+                "Rejected update was not atomic");
+        }
+        restored.save(new WorldSnapshot(state.worldId(), 42, List.of()));
+        helper.assertTrue(restored.isDirty(), "Changed registry was not marked dirty");
+        helper.assertTrue(data.load().orElseThrow().equals(state), "Registries share mutable state");
+        helper.succeed();
+    }
+
+    private static void reject(GameTestHelper helper, CompoundTag input) {
+        var copy = input.copy();
+        try {
+            RegistryData.decode(input);
+            helper.fail("Invalid schema accepted");
+        } catch (IllegalArgumentException expected) {
+            helper.assertTrue(input.equals(copy), "Invalid input modified");
+        }
     }
 }

@@ -118,10 +118,10 @@ class FoundationTest {
         assertEquals(Settings.Scope.CLIENT, Settings.Client.DEFAULT.scope());
         assertFalse(Settings.Client.DEFAULT.logDiagnostics());
         assertEquals(Settings.Scope.SERVER, Settings.Server.DEFAULT.scope());
-        assertFalse(Settings.Server.DEFAULT.allowsDiagnostics(1));
-        assertTrue(Settings.Server.DEFAULT.allowsDiagnostics(2));
-        assertFalse(new Settings.Server(4).allowsDiagnostics(3));
-        assertTrue(new Settings.Server(4).allowsDiagnostics(4));
+        assertFalse(Settings.Server.DEFAULT.allowsDiagnostics(required -> 1 >= required));
+        assertTrue(Settings.Server.DEFAULT.allowsDiagnostics(required -> 2 >= required));
+        assertFalse(new Settings.Server(4).allowsDiagnostics(required -> 3 >= required));
+        assertTrue(new Settings.Server(4).allowsDiagnostics(required -> 4 >= required));
         assertThrows(IllegalArgumentException.class, () -> new Settings.Server(1));
         assertThrows(IllegalArgumentException.class, () -> new Settings.Server(5));
     }

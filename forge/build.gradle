@@ -146,6 +146,16 @@ reobf {
     jar {}
 }
 
+def languagePath = "assets/${mod_id}/lang"
+def languageFiles = ['en_us', 'ru_ru'].collect { "${languagePath}/${it}.json".toString() }
+def verifyTranslations = tasks.register('verifyTranslations', JavaExec) {
+    group = 'verification'
+    dependsOn 'testClasses'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.github.villagernations.forge.TranslationCheck'
+    args file("src/main/resources/${languagePath}"), file('src/main/java')
+}
+
 def verifyProductionJar = tasks.register('verifyProductionJar') {
     dependsOn 'reobfJar'
     def archive = tasks.named('jar', Jar).flatMap { it.archiveFile }
@@ -158,6 +168,7 @@ def verifyProductionJar = tasks.register('verifyProductionJar') {
             }
             // Only our compiled production classes and declared resources belong in the jar.
             def expected = ['META-INF/MANIFEST.MF', 'META-INF/mods.toml', 'pack.mcmeta'] as Set
+            expected.addAll(languageFiles)
             [project(':api'), project(':core'), project].each { module ->
                 module.sourceSets.main.output.classesDirs.asFileTree.matching {
                     include 'io/github/villagernations/**/*.class'
@@ -168,6 +179,11 @@ def verifyProductionJar = tasks.register('verifyProductionJar') {
             }
             def actual = names.findAll { !it.endsWith('/') } as Set
             if (actual != expected) throw new GradleException('Unexpected production JAR contents')
+            languageFiles.each { path ->
+                if (zip.getInputStream(zip.getEntry(path)).bytes != file("src/main/resources/${path}").bytes) {
+                    throw new GradleException("Packaged translation differs: ${path}")
+                }
+            }
             def metadata = zip.getInputStream(zip.getEntry('META-INF/mods.toml')).getText('UTF-8')
             def guard = metadata.split(/\[\[dependencies\./).find { it.contains('modId="guardvillagers"') }
             if (!guard?.contains("versionRange=\"[${guardModVersion}]\"") || !guard.contains('mandatory=true')) {
@@ -183,7 +199,7 @@ def verifyProductionJar = tasks.register('verifyProductionJar') {
 }
 
 tasks.named('check') {
-    dependsOn verifyProductionJar
+    dependsOn verifyProductionJar, verifyTranslations
 }
 
 tasks.named('build') {

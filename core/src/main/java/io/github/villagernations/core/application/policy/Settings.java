@@ -1,5 +1,7 @@
 package io.github.villagernations.core.application.policy;
 
+import java.util.function.IntPredicate;
+
 /** Independent scopes. Only settings consumed by the running diagnostics are defined. */
 public sealed interface Settings {
     enum Scope { CLIENT, SERVER }
@@ -30,8 +32,8 @@ public sealed interface Settings {
             return Scope.SERVER;
         }
 
-        public boolean allowsDiagnostics(int permissionLevel) {
-            return permissionLevel >= diagnosticPermissionLevel;
+        public boolean allowsDiagnostics(IntPredicate hasPermission) {
+            return hasPermission.test(diagnosticPermissionLevel);
         }
     }
 }
