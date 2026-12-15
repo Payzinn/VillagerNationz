@@ -1,10 +1,12 @@
 package io.github.villagernations.forge.persistence;
 
+import io.github.villagernations.api.model.ChunkKey;
+import io.github.villagernations.api.model.SettlementDetails;
 import io.github.villagernations.api.model.SettlementId;
 import io.github.villagernations.api.model.SettlementView;
 import io.github.villagernations.api.model.WorldSnapshot;
 import io.github.villagernations.core.port.WorldRepository;
-import io.github.villagernations.core.validation.RegistryValidation;
+import io.github.villagernations.core.domain.SettlementRegistry;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.util.ArrayList;
@@ -18,9 +20,9 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /** Canonical overworld registry shared by all dimensions of one server. */
 public final class RegistryData extends SavedData implements WorldRepository {
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
     private static final String KEY = "villagernations";
-    private WorldSnapshot state;
+    private SettlementRegistry state;
 
     public static RegistryData open(MinecraftServer server) {
         var storage = server.overworld().getDataStorage();
@@ -39,7 +41,8 @@ public final class RegistryData extends SavedData implements WorldRepository {
     }
 
     public static RegistryData decode(CompoundTag tag) {
-        if (!tag.contains("schemaVersion", Tag.TAG_INT) || tag.getInt("schemaVersion") != SCHEMA_VERSION) {
+        int version = tag.getInt("schemaVersion");
+        if (!tag.contains("schemaVersion", Tag.TAG_INT) || (version != 1 && version != SCHEMA_VERSION)) {
             throw new IllegalArgumentException("Unsupported or missing registry schema");
         }
         if (!tag.hasUUID("worldId") || !tag.contains("createdAtTick", Tag.TAG_LONG)
@@ -53,24 +56,62 @@ public final class RegistryData extends SavedData implements WorldRepository {
             if (!entry.hasUUID("id") || !entry.contains("name", Tag.TAG_STRING)) {
                 throw new IllegalArgumentException("Invalid settlement record");
             }
-            views.add(new SettlementView(new SettlementId(entry.getUUID("id")), entry.getString("name")));
+            var id = new SettlementId(entry.getUUID("id"));
+            String name = entry.getString("name");
+            if (version == 1 || (entry.contains("legacy", Tag.TAG_BYTE) && entry.getBoolean("legacy"))) {
+                if (entry.contains("details")) throw new IllegalArgumentException("Unexpected legacy details");
+                views.add(new SettlementView(id, name));
+            } else {
+                views.add(new SettlementView(id, name, Optional.of(details(entry.getCompound("details")))));
+            }
         }
         var result = new RegistryData();
-        result.state = new WorldSnapshot(tag.getUUID("worldId"), tag.getLong("createdAtTick"), views);
-        RegistryValidation.requireValid(result.state);
+        result.state = new SettlementRegistry(new WorldSnapshot(tag.getUUID("worldId"), tag.getLong("createdAtTick"), views));
+        if (version == 1) result.setDirty();
         return result;
     }
 
+    private static SettlementDetails details(CompoundTag tag) {
+        for (String field : new String[]{"startX", "startZ", "x", "y", "z", "rgb"}) {
+            if (!tag.contains(field, Tag.TAG_INT)) throw new IllegalArgumentException("Invalid " + field);
+        }
+        if (!tag.contains("founded", Tag.TAG_LONG) || !tag.contains("seed", Tag.TAG_LONG)) {
+            throw new IllegalArgumentException("Missing settlement time or seed");
+        }
+        var start = new ChunkKey(tag.getString("dimension"), tag.getInt("startX"), tag.getInt("startZ"));
+        return new SettlementDetails(start, tag.getString("structure"), tag.getInt("x"), tag.getInt("y"),
+            tag.getInt("z"), tag.getInt("rgb"), tag.getLong("founded"), tag.getLong("seed"));
+    }
+
+    private static CompoundTag encode(SettlementDetails d) {
+        var tag = new CompoundTag();
+        tag.putString("dimension", d.start().dimensionId());
+        tag.putString("structure", d.structure());
+        tag.putInt("startX", d.start().chunkX());
+        tag.putInt("startZ", d.start().chunkZ());
+        tag.putInt("x", d.x());
+        tag.putInt("y", d.y());
+        tag.putInt("z", d.z());
+        tag.putInt("rgb", d.rgb());
+        tag.putLong("founded", d.foundedAtTick());
+        tag.putLong("seed", d.personalitySeed());
+        return tag;
+    }
+
     @Override
-    public Optional<WorldSnapshot> load() {
+    public void markChanged() {
+        setDirty();
+    }
+
+    @Override
+    public Optional<SettlementRegistry> registry() {
         return Optional.ofNullable(state);
     }
 
     @Override
     public void save(WorldSnapshot next) {
-        RegistryValidation.requireValid(next);
-        if (!next.equals(state)) {
-            state = next;
+        if (!next.equals(load().orElse(null))) {
+            state = new SettlementRegistry(next);
             setDirty();
         }
     }
@@ -86,6 +127,8 @@ public final class RegistryData extends SavedData implements WorldRepository {
             var entry = new CompoundTag();
             entry.putUUID("id", view.id().value());
             entry.putString("name", view.name());
+            view.details().ifPresentOrElse(d -> entry.put("details", encode(d)),
+                () -> entry.putBoolean("legacy", true));
             entries.add(entry);
         }
         tag.put("settlements", entries);

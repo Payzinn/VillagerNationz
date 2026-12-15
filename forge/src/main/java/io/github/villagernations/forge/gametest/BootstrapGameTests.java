@@ -6,6 +6,10 @@ import io.github.villagernations.api.model.SettlementId;
 import io.github.villagernations.api.model.SettlementView;
 import io.github.villagernations.api.model.WorldSnapshot;
 import io.github.villagernations.core.CoreModule;
+import io.github.villagernations.core.application.WorldRuntime;
+import io.github.villagernations.core.domain.VillageSite;
+import io.github.villagernations.api.model.ChunkKey;
+import net.minecraft.nbt.Tag;
 import io.github.villagernations.forge.VillagerNationsMod;
 import io.github.villagernations.forge.persistence.RegistryData;
 import java.util.List;
@@ -83,6 +87,50 @@ public final class BootstrapGameTests {
         restored.save(new WorldSnapshot(state.worldId(), 42, List.of()));
         helper.assertTrue(restored.isDirty(), "Changed registry was not marked dirty");
         helper.assertTrue(data.load().orElseThrow().equals(state), "Registries share mutable state");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void migrateAndRediscover(GameTestHelper helper) {
+        var old = new CompoundTag();
+        old.putInt("schemaVersion", 1);
+        old.putUUID("worldId", new UUID(3, 4));
+        old.putLong("createdAtTick", 10);
+        var entries = new net.minecraft.nbt.ListTag();
+        var legacy = new CompoundTag();
+        legacy.putUUID("id", new UUID(5, 6));
+        legacy.putString("name", "Исходное");
+        entries.add(legacy);
+        old.put("settlements", entries);
+        var data = RegistryData.decode(old);
+        helper.assertTrue(data.isDirty() && old.getInt("schemaVersion") == 1, "Migration mutated input");
+        var site = new VillageSite(new ChunkKey("minecraft:overworld", -2, 5), "minecraft:village_taiga", -20, 72, 81);
+        data.setDirty(false);
+        try (var runtime = new WorldRuntime(data, () -> 20, UUID::randomUUID)) {
+            var view = runtime.observe(site).orElseThrow();
+            helper.assertTrue(data.isDirty(), "Observation was not persisted");
+            var snapshot = runtime.queries().snapshot();
+            helper.assertTrue(snapshot.settlements().get(0).equals(new SettlementView(
+                new SettlementId(legacy.getUUID("id")), "Исходное")), "Lost legacy identity");
+            var encoded = data.save(new CompoundTag());
+            var reload = RegistryData.decode(encoded);
+            try (var restart = new WorldRuntime(reload, () -> 30, UUID::randomUUID,
+                    event -> helper.fail("Registration replayed"))) {
+                helper.assertTrue(restart.observe(site).isEmpty() && !reload.isDirty(), "Duplicate registration");
+                helper.assertTrue(restart.queries().snapshot().equals(snapshot), "Metadata lost");
+                helper.assertTrue(restart.queries().centeredIn(view.details().orElseThrow().centerChunk())
+                    .equals(List.of(view)), "Center index missing");
+            }
+            var records = encoded.getList("settlements", Tag.TAG_COMPOUND);
+            var duplicate = records.getCompound(1).copy();
+            duplicate.putUUID("id", new UUID(7, 8));
+            duplicate.putString("name", "Другое");
+            records.add(duplicate);
+            reject(helper, encoded);
+            records.remove(2);
+            records.getCompound(1).getCompound("details").remove("rgb");
+            reject(helper, encoded);
+        }
         helper.succeed();
     }
 

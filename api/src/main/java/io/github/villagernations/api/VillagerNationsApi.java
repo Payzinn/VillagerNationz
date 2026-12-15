@@ -3,6 +3,8 @@ package io.github.villagernations.api;
 import io.github.villagernations.api.model.SettlementId;
 import io.github.villagernations.api.model.SettlementView;
 import io.github.villagernations.api.model.WorldSnapshot;
+import io.github.villagernations.api.model.ChunkKey;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -24,5 +26,12 @@ public interface VillagerNationsApi {
     default Optional<SettlementView> settlement(SettlementId id) {
         Objects.requireNonNull(id, "id");
         return snapshot().settlements().stream().filter(view -> view.id().equals(id)).findFirst();
+    }
+
+    /** Centers in this chunk, independent of territory or chunk residency. */
+    default List<SettlementView> centeredIn(ChunkKey chunk) {
+        Objects.requireNonNull(chunk);
+        return snapshot().settlements().stream()
+            .filter(view -> view.details().map(d -> d.centerChunk().equals(chunk)).orElse(false)).toList();
     }
 }

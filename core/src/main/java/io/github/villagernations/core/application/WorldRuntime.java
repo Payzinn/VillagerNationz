@@ -1,7 +1,11 @@
 package io.github.villagernations.core.application;
 
 import io.github.villagernations.api.VillagerNationsApi;
-import io.github.villagernations.api.model.WorldSnapshot;
+import io.github.villagernations.api.model.*;
+import io.github.villagernations.core.domain.SettlementRegistered;
+import io.github.villagernations.core.domain.SettlementRegistry;
+import io.github.villagernations.core.domain.VillageSite;
+import java.util.function.Consumer;
 import io.github.villagernations.core.domain.DomainError;
 import io.github.villagernations.core.port.WorldRepository;
 import io.github.villagernations.core.validation.RegistryValidation;
@@ -16,13 +20,25 @@ import java.util.random.RandomGenerator;
 /** One session per server. No cached copy of repository state and no persisted debug flag. */
 public final class WorldRuntime implements AutoCloseable {
     private final Thread owner = Thread.currentThread();
-    private final VillagerNationsApi queries = this::snapshot;
+    private final VillagerNationsApi queries = new VillagerNationsApi() {
+        public WorldSnapshot snapshot() { return registry().snapshot(); }
+        public Optional<SettlementView> settlement(SettlementId id) { return registry().find(id); }
+        public List<SettlementView> centeredIn(ChunkKey chunk) { return registry().centeredIn(chunk); }
+    };
+    private final LongSupplier gameTime;
+    private final Consumer<SettlementRegistered> events;
     private WorldRepository repository;
     private boolean debug;
 
     public WorldRuntime(WorldRepository repository, LongSupplier gameTime, Supplier<UUID> ids) {
+        this(repository, gameTime, ids, event -> {});
+    }
+
+    public WorldRuntime(WorldRepository repository, LongSupplier gameTime, Supplier<UUID> ids,
+                        Consumer<SettlementRegistered> events) {
+        this.events = Objects.requireNonNull(events);
         this.repository = Objects.requireNonNull(repository);
-        Objects.requireNonNull(gameTime);
+        this.gameTime = Objects.requireNonNull(gameTime);
         Objects.requireNonNull(ids);
         repository.load().ifPresentOrElse(RegistryValidation::requireValid,
             () -> repository.save(new WorldSnapshot(ids.get(), gameTime.getAsLong(), List.of())));
@@ -40,13 +56,23 @@ public final class WorldRuntime implements AutoCloseable {
         return queries;
     }
 
-    private WorldSnapshot snapshot() {
+    private SettlementRegistry registry() {
         checkActive();
-        return repository.load().orElseThrow(() -> new IllegalStateException("Registry missing"));
+        return repository.registry().orElseThrow(() -> new IllegalStateException("Registry missing"));
+    }
+
+    /** Empty for an already observed origin. Consumers run synchronously after commit. */
+    public Optional<SettlementView> observe(VillageSite site) {
+        var added = registry().register(site, gameTime.getAsLong());
+        added.ifPresent(view -> {
+            repository.markChanged();
+            events.accept(new SettlementRegistered(view.id()));
+        });
+        return added;
     }
 
     public Optional<DomainError> validate() {
-        return RegistryValidation.check(snapshot());
+        return RegistryValidation.check(queries.snapshot());
     }
 
     public boolean toggleDebug() {

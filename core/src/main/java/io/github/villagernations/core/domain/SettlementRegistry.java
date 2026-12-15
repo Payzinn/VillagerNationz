@@ -1,0 +1,109 @@
+package io.github.villagernations.core.domain;
+
+import io.github.villagernations.api.model.ChunkKey;
+import io.github.villagernations.api.model.SettlementDetails;
+import io.github.villagernations.api.model.SettlementId;
+import io.github.villagernations.api.model.SettlementView;
+import io.github.villagernations.api.model.WorldSnapshot;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/** Server-thread aggregate. Immutable values are shared with readers, indexes never escape. */
+public final class SettlementRegistry {
+    private record Origin(ChunkKey start, String structure) {}
+    private record Region(String dimension, int x, int z) {
+        // One 512-block cell plus its eight neighbors for local palette selection.
+        static Region of(SettlementDetails d) {
+            return new Region(d.start().dimensionId(), d.x() >> 9, d.z() >> 9);
+        }
+    }
+
+    private static final List<String> ROOTS = List.of("Дубо", "Злато", "Бело", "Черно", "Светло",
+        "Ясно", "Ново", "Северо", "Красно", "Тихо", "Сосно", "Зелено");
+    private static final List<String> ENDINGS = List.of("горье", "дол", "речье", "град", "бор", "лесье", "озёрье", "поле");
+    private static final List<Integer> COLORS = List.of(0xc43c39, 0x377eb8, 0x4daf4a, 0xff9f22,
+        0x974aba, 0x00b8ae, 0xe7d641, 0xe46fab, 0x744523, 0x38458f, 0x738281, 0xb7e470);
+
+    private final UUID world;
+    private final long created;
+    private final Map<SettlementId, SettlementView> entries = new LinkedHashMap<>();
+    private final Map<Origin, SettlementId> origins = new HashMap<>();
+    private final Map<ChunkKey, List<SettlementView>> centers = new HashMap<>();
+    private final Map<Region, Set<Integer>> palette = new HashMap<>();
+    private final Set<String> names = new HashSet<>();
+    private final Map<String, Integer> suffixes = new HashMap<>();
+
+    public SettlementRegistry(WorldSnapshot snapshot) {
+        world = snapshot.worldId();
+        created = snapshot.createdAtTick();
+        snapshot.settlements().forEach(this::insert);
+    }
+
+    private void insert(SettlementView view) {
+        if (entries.containsKey(view.id()) || (view.details().isPresent() && names.contains(view.name()))) {
+            throw new IllegalArgumentException("Duplicate settlement");
+        }
+        view.details().ifPresent(d -> {
+            if (origins.putIfAbsent(new Origin(d.start(), d.structure()), view.id()) != null) {
+                throw new IllegalArgumentException("Duplicate origin");
+            }
+            centers.computeIfAbsent(d.centerChunk(), key -> new ArrayList<>()).add(view);
+            palette.computeIfAbsent(Region.of(d), key -> new HashSet<>()).add(d.rgb());
+        });
+        entries.put(view.id(), view);
+        names.add(view.name());
+    }
+
+    public WorldSnapshot snapshot() {
+        return new WorldSnapshot(world, created, List.copyOf(entries.values()));
+    }
+
+    public Optional<SettlementView> find(SettlementId id) {
+        return Optional.ofNullable(entries.get(Objects.requireNonNull(id)));
+    }
+
+    public List<SettlementView> centeredIn(ChunkKey key) {
+        return List.copyOf(centers.getOrDefault(Objects.requireNonNull(key), List.of()));
+    }
+
+    /** Stable across discovery order. No distance heuristic merges neighboring starts. */
+    public Optional<SettlementView> register(VillageSite site, long tick) {
+        var existing = origins.get(new Origin(site.start(), site.structure()));
+        if (existing != null) return Optional.empty();
+        var start = site.start();
+        String key = world + "|" + start.dimensionId() + "|" + start.chunkX() + "|" + start.chunkZ() + "|" + site.structure();
+        var uuid = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+        long seed = uuid.getLeastSignificantBits() ^ uuid.getMostSignificantBits();
+        var details = new SettlementDetails(start, site.structure(), site.x(), site.y(), site.z(),
+            color(site, seed), tick, seed);
+        var view = new SettlementView(new SettlementId(uuid), uniqueName(seed), Optional.of(details));
+        insert(view);
+        return Optional.of(view);
+    }
+
+    private String uniqueName(long seed) {
+        String base = ROOTS.get(Math.floorMod(seed, ROOTS.size()))
+            + ENDINGS.get(Math.floorMod(seed >> 16, ENDINGS.size()));
+        if (!names.contains(base)) return base;
+        int n = suffixes.getOrDefault(base, 2);
+        while (names.contains(base + "-" + n)) n++;
+        suffixes.put(base, n + 1);
+        return base + "-" + n;
+    }
+
+    private int color(VillageSite site, long seed) {
+        Set<Integer> used = new HashSet<>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                used.addAll(palette.getOrDefault(new Region(site.start().dimensionId(),
+                    (site.x() >> 9) + dx, (site.z() >> 9) + dz), Set.of()));
+            }
+        }
+        int first = Math.floorMod(seed, COLORS.size());
+        for (int i = 0; i < COLORS.size(); i++) {
+            int rgb = COLORS.get((first + i) % COLORS.size());
+            if (!used.contains(rgb)) return rgb;
+        }
+        return COLORS.get(first);
+    }
+}
