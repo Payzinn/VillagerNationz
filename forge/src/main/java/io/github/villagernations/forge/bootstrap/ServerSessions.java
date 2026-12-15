@@ -1,0 +1,48 @@
+package io.github.villagernations.forge.bootstrap;
+
+import io.github.villagernations.core.application.WorldRuntime;
+import io.github.villagernations.forge.persistence.RegistryData;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
+import net.minecraft.server.MinecraftServer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Owned by the mod instance. Sessions are created and released on their server threads. */
+public final class ServerSessions {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ServerSessions.class);
+    private final Map<MinecraftServer, WorldRuntime> sessions = new IdentityHashMap<>();
+
+    public synchronized void start(MinecraftServer server) {
+        requireServerThread(server);
+        if (sessions.containsKey(server)) return;
+        try {
+            var runtime = new WorldRuntime(RegistryData.open(server), server.overworld()::getGameTime,
+                WorldRuntime.randomIds(new Random()));
+            sessions.put(server, runtime);
+            LOGGER.info("Villager Nations started in overworld, schema {}", RegistryData.SCHEMA_VERSION);
+        } catch (IllegalStateException | IllegalArgumentException failure) {
+            LOGGER.error("Villager Nations unavailable; overworld registry left untouched", failure);
+        }
+    }
+
+    public synchronized Optional<WorldRuntime> find(MinecraftServer server) {
+        requireServerThread(server);
+        return Optional.ofNullable(sessions.get(server));
+    }
+
+    public synchronized void stop(MinecraftServer server) {
+        requireServerThread(server);
+        WorldRuntime runtime = sessions.remove(server);
+        if (runtime != null) {
+            runtime.close();
+            LOGGER.info("Villager Nations stopped");
+        }
+    }
+
+    private static void requireServerThread(MinecraftServer server) {
+        if (!server.isSameThread()) throw new IllegalStateException("Wrong server thread");
+    }
+}
