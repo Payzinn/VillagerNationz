@@ -21,7 +21,15 @@ Windows:
 .\gradlew.bat clean build
 ```
 
-Для разработки доступны ForgeGradle run-конфигурации `runClient`, `runServer` и `runGameTestServer`. GameTest запускается на отдельной тестовой директории; не используйте пользовательский мир. Для ручного запуска сначала установите Forge и Guard Villagers соответствующих версий в тестовый профиль.
+Каждая конфигурация ForgeGradle использует отдельный каталог, исключённый из Git.
+
+| Задача | Каталог |
+|---|---|
+| `runClient` | `forge/run/client` |
+| `runServer` | `forge/run/server` |
+| `runGameTestServer` | `forge/run/gametest` |
+
+Для запуска выделенного сервера прочитайте [Minecraft EULA](https://aka.ms/MinecraftEULA) и при согласии укажите `eula=true` в `forge/run/server/eula.txt`. Для GameTest используйте только тестовый мир. Для проверки собранного JAR установите Forge и оригинальный Guard Villagers в отдельный тестовый профиль.
 
 При сборке Forge JAR подключаются outputs модулей Villager Nations, API и core; игровые API и доменные типы будут добавляться на следующих этапах. Зависимость Guard Villagers остаётся отдельной; не распространяйте её вместе с этим модом.
 

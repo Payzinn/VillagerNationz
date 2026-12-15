@@ -23,7 +23,6 @@ minecraft {
 
     runs {
         configureEach {
-            workingDirectory project.file('run')
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
             mods {
@@ -36,15 +35,18 @@ minecraft {
         }
 
         client {
+            workingDirectory project.file('run/client')
             property 'forge.enabledGameTestNamespaces', mod_id
         }
 
         server {
+            workingDirectory project.file('run/server')
             property 'forge.enabledGameTestNamespaces', mod_id
             args '--nogui'
         }
 
         gameTestServer {
+            workingDirectory project.file('run/gametest')
             property 'forge.enabledGameTestNamespaces', mod_id
         }
     }
