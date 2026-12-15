@@ -1,5 +1,8 @@
 /villager-nations-devkit/
-
+/opencode.json
+/opencode.jsonc
+/.opencode/
+AGENTS.md
 # Gradle, Forge runtime, and generated outputs
 /.gradle/
 /build/
