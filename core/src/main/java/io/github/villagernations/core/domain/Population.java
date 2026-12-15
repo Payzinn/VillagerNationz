@@ -1,0 +1,156 @@
+package io.github.villagernations.core.domain;
+
+import io.github.villagernations.api.model.*;
+import io.github.villagernations.api.model.NpcView.Form;
+import io.github.villagernations.api.model.NpcView.Presence;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.function.Predicate;
+
+/** Server-owned census. Entity UUIDs locate current representations, never determine membership. */
+public final class Population {
+    private static final class Census {
+        final Set<NpcId> members = new LinkedHashSet<>();
+        int loaded;
+        int unknown;
+        int converted;
+        OptionalLong emptySince = OptionalLong.empty();
+
+        void update(NpcView row, int delta) {
+            if (row.presence() == Presence.DECEASED) return;
+            if (delta > 0) members.add(row.id());
+            else members.remove(row.id());
+            if (row.presence() == Presence.LOADED) loaded += delta;
+            if (row.presence() == Presence.UNKNOWN) unknown += delta;
+            if (row.form() == Form.ZOMBIE_VILLAGER) converted += delta;
+        }
+
+        PopulationView view() {
+            return new PopulationView(loaded, members.size() - loaded - unknown, unknown, converted, emptySince);
+        }
+    }
+
+    private final UUID world;
+    private final Predicate<SettlementId> known;
+    private final Runnable dirty;
+    private final Map<NpcId, NpcView> rows = new LinkedHashMap<>();
+    private final Map<UUID, NpcId> physical = new HashMap<>();
+    private final Map<SettlementId, Census> groups = new HashMap<>();
+
+    public Population(UUID world, Predicate<SettlementId> known, Runnable dirty) {
+        this.world = Objects.requireNonNull(world);
+        this.known = Objects.requireNonNull(known);
+        this.dirty = Objects.requireNonNull(dirty);
+    }
+
+    public Optional<NpcView> find(NpcId id) {
+        return Optional.ofNullable(rows.get(Objects.requireNonNull(id)));
+    }
+
+    public Optional<NpcView> entity(UUID uuid) {
+        return Optional.ofNullable(rows.get(physical.get(Objects.requireNonNull(uuid))));
+    }
+
+    public PopulationView census(SettlementId id) {
+        var group = groups.get(Objects.requireNonNull(id));
+        return group == null ? new PopulationView(0, 0, 0, 0, OptionalLong.empty()) : group.view();
+    }
+
+    public List<NpcId> members(SettlementId id) {
+        var group = groups.get(Objects.requireNonNull(id));
+        return group == null ? List.of() : List.copyOf(group.members);
+    }
+
+    public List<NpcView> snapshot() {
+        return List.copyOf(rows.values());
+    }
+
+    private Census group(SettlementId id) {
+        return groups.computeIfAbsent(id, key -> new Census());
+    }
+
+    /** Restore before attaching entities. Never trust a previous process's loaded flag. */
+    public void restore(NpcView row) {
+        if (rows.containsKey(row.id()) || physical.containsKey(row.entityId()) || row.presence() == Presence.LOADED
+                || row.settlement().filter(known.negate()).isPresent()) {
+            throw new IllegalArgumentException("Invalid population record");
+        }
+        put(row);
+    }
+
+    public void restoreEmpty(SettlementId id, long tick) {
+        if (!known.test(id) || tick < 0 || census(id).total() != 0 || census(id).emptySince().isPresent()) {
+            throw new IllegalArgumentException("Invalid abandonment");
+        }
+        group(id).emptySince = OptionalLong.of(tick);
+    }
+
+    private void put(NpcView row) {
+        var previous = rows.put(row.id(), row);
+        if (previous != null) {
+            physical.remove(previous.entityId());
+            previous.settlement().ifPresent(id -> group(id).update(previous, -1));
+        }
+        physical.put(row.entityId(), row.id());
+        row.settlement().ifPresent(id -> {
+            var group = group(id);
+            group.update(row, 1);
+            if (row.presence() != Presence.DECEASED) group.emptySince = OptionalLong.empty();
+        });
+    }
+
+    private NpcView change(NpcView next) {
+        var old = rows.get(next.id());
+        if (next.equals(old)) return old;
+        put(next);
+        if (old == null || !old.entityId().equals(next.entityId()) || !old.settlement().equals(next.settlement())
+                || old.form() != next.form() || persistent(old.presence()) != persistent(next.presence())) dirty.run();
+        return next;
+    }
+
+    public static Presence persistent(Presence state) {
+        return state == Presence.LOADED ? Presence.UNLOADED : state;
+    }
+
+    /** Same-world tags pointing at a different representation are quarantined by the caller. */
+    public Optional<NpcView> join(UUID entity, Optional<NpcId> tag, Optional<SettlementId> candidate) {
+        var current = entity(entity);
+        if (current.isPresent()) {
+            var row = current.get();
+            if (row.presence() == Presence.DECEASED) return Optional.empty();
+            return Optional.of(change(new NpcView(row.id(), entity, row.settlement().or(() -> candidate.filter(known)),
+                row.form(), Presence.LOADED)));
+        }
+        var id = new NpcId(UUID.nameUUIDFromBytes((world + "/" + entity).getBytes(StandardCharsets.UTF_8)));
+        if (rows.containsKey(id) || tag.isPresent()) return Optional.empty();
+        return Optional.of(change(new NpcView(id, entity, candidate.filter(known), Form.VILLAGER, Presence.LOADED)));
+    }
+
+    /** Only an observed conversion can replace a physical UUID. */
+    public Optional<NpcView> convert(UUID source, UUID target, Form form) {
+        var old = entity(source).orElse(null);
+        if (old == null || old.presence() == Presence.DECEASED || physical.containsKey(target)) return Optional.empty();
+        return Optional.of(change(new NpcView(old.id(), target, old.settlement(), form, Presence.LOADED)));
+    }
+
+    public void leave(UUID entity, Presence reason, long tick) {
+        if (tick < 0 || reason == Presence.LOADED) throw new IllegalArgumentException("Invalid departure");
+        var old = entity(entity).orElse(null);
+        if (old == null || old.presence() == Presence.DECEASED || old.presence() == reason) return;
+        change(new NpcView(old.id(), entity, old.settlement(), old.form(), reason));
+        if (reason == Presence.DECEASED) old.settlement().ifPresent(id -> {
+            var group = group(id);
+            if (group.members.isEmpty()) group.emptySince = OptionalLong.of(tick);
+        });
+    }
+
+    /** Prefer a parent's settlement at birth. Otherwise use a reproducible coin flip over sorted IDs. */
+    public static Optional<SettlementId> inherit(UUID child, Optional<SettlementId> a, Optional<SettlementId> b,
+                                                  Optional<SettlementId> local) {
+        if (a.isEmpty()) return b.or(() -> local);
+        if (b.isEmpty() || a.equals(b)) return a;
+        if (local.equals(a) || local.equals(b)) return local;
+        boolean first = a.get().value().compareTo(b.get().value()) < 0;
+        return first == ((child.hashCode() & 1) == 0) ? a : b;
+    }
+}

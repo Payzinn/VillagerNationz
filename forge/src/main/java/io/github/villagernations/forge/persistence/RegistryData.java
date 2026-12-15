@@ -1,6 +1,8 @@
 package io.github.villagernations.forge.persistence;
 
 import io.github.villagernations.api.model.ChunkKey;
+import io.github.villagernations.api.model.NpcView;
+import io.github.villagernations.api.model.NpcId;
 import io.github.villagernations.api.model.SettlementDetails;
 import io.github.villagernations.api.model.SettlementId;
 import io.github.villagernations.api.model.SettlementView;
@@ -10,6 +12,7 @@ import io.github.villagernations.core.domain.SettlementRegistry;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.util.ArrayList;
+import io.github.villagernations.core.domain.Population;
 import java.util.Optional;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -20,9 +23,18 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /** Canonical overworld registry shared by all dimensions of one server. */
 public final class RegistryData extends SavedData implements WorldRepository {
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
     private static final String KEY = "villagernations";
     private SettlementRegistry state;
+    private Population residents;
+
+    @Override
+    public Population population() {
+        if (residents == null) {
+            residents = new Population(state.worldId(), id -> state.find(id).isPresent(), this::markChanged);
+        }
+        return residents;
+    }
 
     public static RegistryData open(MinecraftServer server) {
         var storage = server.overworld().getDataStorage();
@@ -42,7 +54,7 @@ public final class RegistryData extends SavedData implements WorldRepository {
 
     public static RegistryData decode(CompoundTag tag) {
         int version = tag.getInt("schemaVersion");
-        if (!tag.contains("schemaVersion", Tag.TAG_INT) || (version != 1 && version != SCHEMA_VERSION)) {
+        if (!tag.contains("schemaVersion", Tag.TAG_INT) || version < 1 || version > SCHEMA_VERSION) {
             throw new IllegalArgumentException("Unsupported or missing registry schema");
         }
         if (!tag.hasUUID("worldId") || !tag.contains("createdAtTick", Tag.TAG_LONG)
@@ -62,16 +74,41 @@ public final class RegistryData extends SavedData implements WorldRepository {
                 if (entry.contains("details")) throw new IllegalArgumentException("Unexpected legacy details");
                 views.add(new SettlementView(id, name));
             } else {
-                views.add(new SettlementView(id, name, Optional.of(details(entry.getCompound("details")))));
+                views.add(new SettlementView(id, name, Optional.of(details(entry.getCompound("details"), version))));
             }
         }
         var result = new RegistryData();
         result.state = new SettlementRegistry(new WorldSnapshot(tag.getUUID("worldId"), tag.getLong("createdAtTick"), views));
-        if (version == 1) result.setDirty();
+        if (version < 3) {
+            if (tag.contains("population")) throw new IllegalArgumentException("Unexpected population");
+            result.setDirty();
+        } else {
+            if (!(tag.get("population") instanceof ListTag people)
+                    || (!people.isEmpty() && people.getElementType() != Tag.TAG_COMPOUND)) {
+                throw new IllegalArgumentException("Missing population");
+            }
+            var population = result.population();
+            for (int i = 0; i < people.size(); i++) {
+                var person = people.getCompound(i);
+                if (!person.hasUUID("npc") || !person.hasUUID("entity")
+                        || (person.contains("owner") && !person.hasUUID("owner"))) {
+                    throw new IllegalArgumentException("Malformed NPC identity");
+                }
+                population.restore(new NpcView(new NpcId(person.getUUID("npc")), person.getUUID("entity"),
+                    person.hasUUID("owner") ? Optional.of(new SettlementId(person.getUUID("owner"))) : Optional.empty(),
+                    NpcView.Form.valueOf(person.getString("form")), NpcView.Presence.valueOf(person.getString("presence"))));
+            }
+            for (int i = 0; i < entries.size(); i++) {
+                var entry = entries.getCompound(i);
+                if (!entry.contains("emptySince")) continue;
+                if (!entry.contains("emptySince", Tag.TAG_LONG)) throw new IllegalArgumentException("Invalid time");
+                population.restoreEmpty(views.get(i).id(), entry.getLong("emptySince"));
+            }
+        }
         return result;
     }
 
-    private static SettlementDetails details(CompoundTag tag) {
+    private static SettlementDetails details(CompoundTag tag, int version) {
         for (String field : new String[]{"startX", "startZ", "x", "y", "z", "rgb"}) {
             if (!tag.contains(field, Tag.TAG_INT)) throw new IllegalArgumentException("Invalid " + field);
         }
@@ -80,11 +117,13 @@ public final class RegistryData extends SavedData implements WorldRepository {
         }
         var start = new ChunkKey(tag.getString("dimension"), tag.getInt("startX"), tag.getInt("startZ"));
         return new SettlementDetails(start, tag.getString("structure"), tag.getInt("x"), tag.getInt("y"),
-            tag.getInt("z"), tag.getInt("rgb"), tag.getLong("founded"), tag.getLong("seed"));
+            tag.getInt("z"), tag.getInt("rgb"), tag.getLong("founded"), tag.getLong("seed"),
+            version == 2 ? SettlementDetails.Origin.NATURAL : SettlementDetails.Origin.valueOf(tag.getString("origin")));
     }
 
     private static CompoundTag encode(SettlementDetails d) {
         var tag = new CompoundTag();
+        tag.putString("origin", d.origin().name());
         tag.putString("dimension", d.start().dimensionId());
         tag.putString("structure", d.structure());
         tag.putInt("startX", d.start().chunkX());
@@ -111,7 +150,11 @@ public final class RegistryData extends SavedData implements WorldRepository {
     @Override
     public void save(WorldSnapshot next) {
         if (!next.equals(load().orElse(null))) {
+            if (residents != null && !residents.snapshot().isEmpty()) {
+                throw new IllegalStateException("Cannot replace a populated registry");
+            }
             state = new SettlementRegistry(next);
+            residents = null;
             setDirty();
         }
     }
@@ -129,9 +172,21 @@ public final class RegistryData extends SavedData implements WorldRepository {
             entry.putString("name", view.name());
             view.details().ifPresentOrElse(d -> entry.put("details", encode(d)),
                 () -> entry.putBoolean("legacy", true));
+            population().census(view.id()).emptySince().ifPresent(tick -> entry.putLong("emptySince", tick));
             entries.add(entry);
         }
         tag.put("settlements", entries);
+        var people = new ListTag();
+        for (var row : population().snapshot()) {
+            var person = new CompoundTag();
+            person.putUUID("npc", row.id().value());
+            person.putUUID("entity", row.entityId());
+            row.settlement().ifPresent(id -> person.putUUID("owner", id.value()));
+            person.putString("form", row.form().name());
+            person.putString("presence", Population.persistent(row.presence()).name());
+            people.add(person);
+        }
+        tag.put("population", people);
         return tag;
     }
 }

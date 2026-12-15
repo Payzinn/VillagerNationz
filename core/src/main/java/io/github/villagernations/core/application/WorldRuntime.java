@@ -5,6 +5,8 @@ import io.github.villagernations.api.model.*;
 import io.github.villagernations.core.domain.SettlementRegistered;
 import io.github.villagernations.core.domain.SettlementRegistry;
 import io.github.villagernations.core.domain.VillageSite;
+import io.github.villagernations.core.domain.Population;
+import io.github.villagernations.core.domain.Founding;
 import java.util.function.Consumer;
 import io.github.villagernations.core.domain.DomainError;
 import io.github.villagernations.core.port.WorldRepository;
@@ -21,6 +23,12 @@ import java.util.random.RandomGenerator;
 public final class WorldRuntime implements AutoCloseable {
     private final Thread owner = Thread.currentThread();
     private final VillagerNationsApi queries = new VillagerNationsApi() {
+        public Optional<NpcView> npc(NpcId id) { return populationStore().find(id); }
+        public Optional<NpcView> representation(UUID id) { return populationStore().entity(id); }
+        public List<NpcId> members(SettlementId id) { return populationStore().members(id); }
+        public Optional<PopulationView> population(SettlementId id) {
+            return settlement(id).map(row -> populationStore().census(id));
+        }
         public WorldSnapshot snapshot() { return registry().snapshot(); }
         public Optional<SettlementView> settlement(SettlementId id) { return registry().find(id); }
         public List<SettlementView> centeredIn(ChunkKey chunk) { return registry().centeredIn(chunk); }
@@ -61,13 +69,44 @@ public final class WorldRuntime implements AutoCloseable {
         return repository.registry().orElseThrow(() -> new IllegalStateException("Registry missing"));
     }
 
+    /** Internal server adapter access, never exposed by the query facade. */
+    public Population populationStore() {
+        checkActive();
+        return repository.population();
+    }
+
+    public UUID worldId() {
+        return registry().worldId();
+    }
+
+    public Optional<SettlementId> origin(ChunkKey start, String key) {
+        return registry().origin(start, key);
+    }
+
+    /** Commit the settlement and its founders before announcing the new identity. */
+    public Optional<SettlementView> found(Founding proof, VillageSite bell, List<UUID> villagers,
+                                          int beds, boolean present, boolean overlap) {
+        var population = populationStore();
+        var free = villagers.stream().distinct().filter(id -> Founding.free(population.entity(id))).toList();
+        long tick = gameTime.getAsLong();
+        if (!proof.observe(tick, free.size(), beds, present, overlap)) return Optional.empty();
+        var added = registry().register(bell, tick, SettlementDetails.Origin.ARTIFICIAL);
+        added.ifPresent(view -> {
+            for (UUID id : free) population.join(id, Optional.empty(), Optional.of(view.id()));
+            announce(view);
+        });
+        return added;
+    }
+
+    private void announce(SettlementView view) {
+        repository.markChanged();
+        events.accept(new SettlementRegistered(view.id(), view.details().orElseThrow().origin()));
+    }
+
     /** Empty for an already observed origin. Consumers run synchronously after commit. */
     public Optional<SettlementView> observe(VillageSite site) {
         var added = registry().register(site, gameTime.getAsLong());
-        added.ifPresent(view -> {
-            repository.markChanged();
-            events.accept(new SettlementRegistered(view.id()));
-        });
+        added.ifPresent(this::announce);
         return added;
     }
 

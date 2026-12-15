@@ -56,6 +56,14 @@ public final class SettlementRegistry {
         names.add(view.name());
     }
 
+    public UUID worldId() {
+        return world;
+    }
+
+    public Optional<SettlementId> origin(ChunkKey start, String key) {
+        return Optional.ofNullable(origins.get(new Origin(start, key)));
+    }
+
     public WorldSnapshot snapshot() {
         return new WorldSnapshot(world, created, entries);
     }
@@ -79,6 +87,10 @@ public final class SettlementRegistry {
 
     /** Stable across discovery order. No distance heuristic merges neighboring starts. */
     public Optional<SettlementView> register(VillageSite site, long tick) {
+        return register(site, tick, SettlementDetails.Origin.NATURAL);
+    }
+
+    public Optional<SettlementView> register(VillageSite site, long tick, SettlementDetails.Origin kind) {
         var existing = origins.get(new Origin(site.start(), site.structure()));
         if (existing != null) return Optional.empty();
         var start = site.start();
@@ -86,7 +98,7 @@ public final class SettlementRegistry {
         var uuid = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
         long seed = uuid.getLeastSignificantBits() ^ uuid.getMostSignificantBits();
         var details = new SettlementDetails(start, site.structure(), site.x(), site.y(), site.z(),
-            color(site, seed), tick, seed);
+            color(site, seed), tick, seed, kind);
         var view = new SettlementView(new SettlementId(uuid), uniqueName(seed), Optional.of(details));
         insert(view);
         return Optional.of(view);

@@ -4,6 +4,9 @@ import io.github.villagernations.api.model.SettlementId;
 import io.github.villagernations.api.model.SettlementView;
 import io.github.villagernations.api.model.WorldSnapshot;
 import io.github.villagernations.api.model.ChunkKey;
+import io.github.villagernations.api.model.NpcId;
+import io.github.villagernations.api.model.NpcView;
+import io.github.villagernations.api.model.PopulationView;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -21,6 +24,18 @@ public interface VillagerNationsApi {
 
     /** Returns an immutable snapshot or throws IllegalStateException outside the session. */
     WorldSnapshot snapshot();
+
+    /** Logical identity, including confirmed deaths. */
+    Optional<NpcView> npc(NpcId id);
+
+    /** Current physical identity lookup. */
+    Optional<NpcView> representation(java.util.UUID entityId);
+
+    /** Live and unresolved member IDs, detached from server indexes. */
+    List<NpcId> members(SettlementId id);
+
+    /** Indexed census. Empty for unknown settlements. */
+    Optional<PopulationView> population(SettlementId id);
 
     /** Returns empty for an unknown settlement. */
     default Optional<SettlementView> settlement(SettlementId id) {
