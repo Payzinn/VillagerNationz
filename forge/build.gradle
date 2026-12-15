@@ -72,6 +72,9 @@ dependencies {
     runtimeOnly fg.deobf("maven.modrinth:guard-villagers:${guard_villagers_version}")
 }
 
+// Modrinth's Maven coordinate omits the Minecraft prefix in Implementation-Version.
+def guardModVersion = "${minecraft_version}-${guard_villagers_version}".toString()
+
 processResources {
     inputs.properties([
         minecraft_version: minecraft_version,
@@ -84,11 +87,12 @@ processResources {
         mod_version: mod_version,
         mod_license: mod_license,
         mod_authors: mod_authors,
-        mod_description: mod_description
+        mod_description: mod_description,
+        guard_mod_version: guardModVersion
     ])
 
     filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
-        expand project.properties
+        expand inputs.properties
     }
 }
 
@@ -135,6 +139,11 @@ def verifyProductionJar = tasks.register('verifyProductionJar') {
             }
             def actual = names.findAll { !it.endsWith('/') } as Set
             if (actual != expected) throw new GradleException('Unexpected production JAR contents')
+            def metadata = zip.getInputStream(zip.getEntry('META-INF/mods.toml')).getText('UTF-8')
+            def guard = metadata.split(/\[\[dependencies\./).find { it.contains('modId="guardvillagers"') }
+            if (!guard?.contains("versionRange=\"[${guardModVersion}]\"") || !guard.contains('mandatory=true')) {
+                throw new GradleException('Incorrect Guard Villagers metadata')
+            }
             ['api/ApiModule', 'core/CoreModule', 'forge/VillagerNationsMod'].each {
                 if (!actual.contains("io/github/villagernations/${it}.class".toString())) {
                     throw new GradleException("Missing ${it}")
