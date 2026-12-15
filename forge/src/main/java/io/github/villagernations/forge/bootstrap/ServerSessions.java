@@ -20,7 +20,7 @@ public final class ServerSessions {
         if (sessions.containsKey(server)) return;
         try {
             var runtime = new WorldRuntime(RegistryData.open(server), server.overworld()::getGameTime,
-                WorldRuntime.randomIds(new Random()));
+                WorldRuntime.randomIds(new Random()), event -> LOGGER.debug("Settlement registered: {}", event.id()));
             sessions.put(server, runtime);
             LOGGER.info("Villager Nations started in overworld, schema {}", RegistryData.SCHEMA_VERSION);
         } catch (IllegalStateException | IllegalArgumentException failure) {

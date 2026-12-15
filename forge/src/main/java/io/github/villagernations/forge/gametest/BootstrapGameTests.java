@@ -10,6 +10,15 @@ import io.github.villagernations.core.application.WorldRuntime;
 import io.github.villagernations.core.domain.VillageSite;
 import io.github.villagernations.api.model.ChunkKey;
 import net.minecraft.nbt.Tag;
+import io.github.villagernations.forge.discovery.VillageDiscovery;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.structures.SwampHutPiece;
+import net.minecraft.util.RandomSource;
 import io.github.villagernations.forge.VillagerNationsMod;
 import io.github.villagernations.forge.persistence.RegistryData;
 import java.util.List;
@@ -37,7 +46,7 @@ public final class BootstrapGameTests {
         var before = api.snapshot();
         var dispatcher = server.getCommands().getDispatcher();
         var operator = server.createCommandSourceStack().withPermission(4);
-        for (String command : List.of("vn debug", "vn validate", "vn debug")) {
+        for (String command : List.of("vn debug", "vn validate", "vn debug", "vn settlement list")) {
             try {
                 helper.assertTrue(dispatcher.execute(command, operator) == 1, "Operator command failed");
             } catch (CommandSyntaxException failure) {
@@ -48,6 +57,14 @@ public final class BootstrapGameTests {
                 helper.fail("Unprivileged command accepted");
             } catch (CommandSyntaxException denied) {
                 helper.assertTrue(denied.getCursor() == 0, "Command should be hidden");
+            }
+        }
+        for (String command : List.of("vn settlement create", "vn settlement info 00000000-0000-0000-0000-000000000001")) {
+            try {
+                dispatcher.execute(command, operator.withPermission(1));
+                helper.fail("Settlement command exposed");
+            } catch (CommandSyntaxException denied) {
+                helper.assertTrue(denied.getCursor() == 0, "Permission check bypassed");
             }
         }
         helper.assertTrue(before.equals(api.snapshot()), "Diagnostics changed registry");
@@ -130,6 +147,39 @@ public final class BootstrapGameTests {
             records.remove(2);
             records.getCompound(1).getCompound("details").remove("rgb");
             reject(helper, encoded);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void partialVillage(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var registry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        var village = registry.getOrThrow(BuiltinStructures.VILLAGE_PLAINS);
+        var hut = registry.getOrThrow(BuiltinStructures.SWAMP_HUT);
+        var pos = new ChunkPos(-5, 6);
+        var origin = new LevelChunk(level, pos);
+        var edge = new LevelChunk(level, new ChunkPos(-4, 6));
+        edge.addReferenceForStructure(village, pos.toLong());
+        // A detached piece supplies bounds only. No chunk is placed in the world's chunk source.
+        var bounds = new PiecesContainer(List.of(new SwampHutPiece(RandomSource.create(7),
+            pos.getMinBlockX(), pos.getMinBlockZ())));
+        origin.setStartForStructure(hut, new StructureStart(hut, pos, 0, bounds));
+        helper.assertTrue(VillageDiscovery.sites(origin).isEmpty(), "Non-village accepted");
+        origin.setStartForStructure(village, StructureStart.INVALID_START);
+        helper.assertTrue(VillageDiscovery.sites(origin).isEmpty(), "Invalid start accepted");
+        origin.setStartForStructure(village, new StructureStart(village, pos, 0, bounds));
+        for (var order : List.of(List.of(edge, origin), List.of(origin, edge))) {
+            var data = new RegistryData();
+            try (var runtime = new WorldRuntime(data, () -> 1, UUID::randomUUID)) {
+                helper.assertTrue(runtime.queries().snapshot().settlements().isEmpty(), "Non-empty world");
+                for (var chunk : order) VillageDiscovery.sites(chunk).forEach(runtime::observe);
+                helper.assertTrue(VillageDiscovery.sites(edge).isEmpty(), "Reference triggered registration");
+                VillageDiscovery.sites(origin).forEach(runtime::observe);
+                var rows = runtime.queries().snapshot().settlements();
+                helper.assertTrue(rows.size() == 1 && rows.get(0).details().orElseThrow().start().chunkX() == pos.x,
+                    "Partial discovery duplicated or lost the start");
+            }
         }
         helper.succeed();
     }

@@ -9,7 +9,10 @@ import java.util.Optional;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
-import net.minecraftforge.event.server.ServerStartingEvent;
+import io.github.villagernations.forge.discovery.VillageDiscovery;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
@@ -28,7 +31,13 @@ public final class VillagerNationsMod {
         var settings = new ModSettings(context);
         context.getModEventBus().addListener(settings::onConfig);
         var bus = MinecraftForge.EVENT_BUS;
-        bus.addListener((ServerStartingEvent event) -> sessions.start(event.getServer()));
+        // ServerStartingEvent fires after spawn preparation, too late to observe its chunks.
+        bus.addListener((LevelEvent.Load event) -> {
+            if (event.getLevel() instanceof ServerLevel level && level.dimension().equals(Level.OVERWORLD)) {
+                sessions.start(level.getServer());
+            }
+        });
+        bus.addListener(new VillageDiscovery(sessions)::loaded);
         bus.addListener((ServerStoppedEvent event) -> sessions.stop(event.getServer()));
         bus.addListener((RegisterCommandsEvent event) ->
             Diagnostics.register(event.getDispatcher(), sessions, settings));

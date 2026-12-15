@@ -2,10 +2,19 @@
   "config.villagernations.log_diagnostics": "Записывать загрузку клиентских настроек в журнал",
   "config.villagernations.log_diagnostics.tooltip": "Записывать сообщение при загрузке и обновлении клиентских настроек. По умолчанию выключено.",
   "config.villagernations.diagnostic_permission": "Минимальный уровень прав для диагностики",
-  "config.villagernations.diagnostic_permission.tooltip": "Уровень прав на сервере для /vn debug и /vn validate (от 2 до 4, по умолчанию 2).",
+  "config.villagernations.diagnostic_permission.tooltip": "Уровень прав на сервере для диагностики и /vn settlement (от 2 до 4, по умолчанию 2).",
   "message.villagernations.unavailable": "Реестр Villager Nations недоступен. Проверьте журнал сервера.",
   "message.villagernations.debug.enabled": "Журналирование проверок реестра включено до конца сеанса.",
   "message.villagernations.debug.disabled": "Журналирование проверок реестра выключено.",
   "message.villagernations.validate.duplicate": "Проверка реестра не пройдена. Обнаружен повторяющийся идентификатор поселения.",
-  "message.villagernations.validate.valid": "Проверка реестра пройдена. Версия схемы хранения — %1$s."
+  "message.villagernations.validate.valid": "Проверка реестра пройдена. Версия схемы хранения — %1$s.",
+  "message.villagernations.list": "Поселений: %1$s. Страница %2$s из %3$s.",
+  "message.villagernations.row": "%1$s (%2$s)",
+  "message.villagernations.info": "%1$s (%2$s) · %3$s [%4$s, %5$s, %6$s] · RGB %7$s · тик регистрации %8$s",
+  "message.villagernations.legacy": "%1$s (%2$s) — местоположение не записано.",
+  "message.villagernations.unknown": "Поселение с таким UUID не найдено.",
+  "message.villagernations.page_missing": "Такой страницы нет.",
+  "message.villagernations.no_start": "В этом чанке нет загруженного начала деревни.",
+  "message.villagernations.already_registered": "Все деревни с началом в этом чанке уже зарегистрированы.",
+  "message.villagernations.created": "Зарегистрировано поселений: %1$s."
 }
