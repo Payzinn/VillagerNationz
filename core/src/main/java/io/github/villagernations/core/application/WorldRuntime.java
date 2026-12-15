@@ -71,6 +71,14 @@ public final class WorldRuntime implements AutoCloseable {
         return added;
     }
 
+    public int settlementCount() {
+        return registry().size();
+    }
+
+    public List<SettlementView> settlements(int from, int to) {
+        return registry().range(from, to);
+    }
+
     public Optional<DomainError> validate() {
         return RegistryValidation.check(queries.snapshot());
     }

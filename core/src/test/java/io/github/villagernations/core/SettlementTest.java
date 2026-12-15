@@ -34,6 +34,9 @@ class SettlementTest {
             var second = runtime.observe(b).orElseThrow();
             var third = runtime.observe(c).orElseThrow();
             assertTrue(before.settlements().isEmpty());
+            assertEquals(3, runtime.settlementCount());
+            assertEquals(List.of(second, third), runtime.settlements(1, 3));
+            assertThrows(UnsupportedOperationException.class, runtime.settlements(0, 1)::clear);
             assertEquals(first.id(), events.get(0).id());
             assertEquals(3, Set.of(first.id(), second.id(), third.id()).size());
             assertNotEquals(first.details().get().rgb(), second.details().get().rgb());

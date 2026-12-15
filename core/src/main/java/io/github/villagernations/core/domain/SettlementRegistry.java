@@ -26,7 +26,8 @@ public final class SettlementRegistry {
 
     private final UUID world;
     private final long created;
-    private final Map<SettlementId, SettlementView> entries = new LinkedHashMap<>();
+    private final List<SettlementView> entries = new ArrayList<>();
+    private final Map<SettlementId, Integer> byId = new HashMap<>();
     private final Map<Origin, SettlementId> origins = new HashMap<>();
     private final Map<ChunkKey, List<SettlementView>> centers = new HashMap<>();
     private final Map<Region, Set<Integer>> palette = new HashMap<>();
@@ -40,7 +41,7 @@ public final class SettlementRegistry {
     }
 
     private void insert(SettlementView view) {
-        if (entries.containsKey(view.id()) || (view.details().isPresent() && names.contains(view.name()))) {
+        if (byId.containsKey(view.id()) || (view.details().isPresent() && names.contains(view.name()))) {
             throw new IllegalArgumentException("Duplicate settlement");
         }
         view.details().ifPresent(d -> {
@@ -50,16 +51,26 @@ public final class SettlementRegistry {
             centers.computeIfAbsent(d.centerChunk(), key -> new ArrayList<>()).add(view);
             palette.computeIfAbsent(Region.of(d), key -> new HashSet<>()).add(d.rgb());
         });
-        entries.put(view.id(), view);
+        byId.put(view.id(), entries.size());
+        entries.add(view);
         names.add(view.name());
     }
 
     public WorldSnapshot snapshot() {
-        return new WorldSnapshot(world, created, List.copyOf(entries.values()));
+        return new WorldSnapshot(world, created, entries);
     }
 
     public Optional<SettlementView> find(SettlementId id) {
-        return Optional.ofNullable(entries.get(Objects.requireNonNull(id)));
+        return Optional.ofNullable(byId.get(Objects.requireNonNull(id))).map(entries::get);
+    }
+
+    public int size() {
+        return entries.size();
+    }
+
+    /** Returns only the requested range in insertion order. */
+    public List<SettlementView> range(int from, int to) {
+        return List.copyOf(entries.subList(from, to));
     }
 
     public List<SettlementView> centeredIn(ChunkKey key) {
@@ -104,6 +115,11 @@ public final class SettlementRegistry {
             int rgb = COLORS.get((first + i) % COLORS.size());
             if (!used.contains(rgb)) return rgb;
         }
-        return COLORS.get(first);
+        // Dense clusters can exhaust the palette. Keep RGB unique locally where possible.
+        int fallback = (int) seed & 0xffffff;
+        for (int i = 0; i < used.size() && used.contains(fallback); i++) {
+            fallback = (fallback + 1) & 0xffffff;
+        }
+        return fallback;
     }
 }
