@@ -75,6 +75,11 @@ public final class WorldRuntime implements AutoCloseable {
         return repository.population();
     }
 
+    public long tick() {
+        checkActive();
+        return gameTime.getAsLong();
+    }
+
     public UUID worldId() {
         return registry().worldId();
     }
@@ -105,7 +110,9 @@ public final class WorldRuntime implements AutoCloseable {
 
     /** Empty for an already observed origin. Consumers run synchronously after commit. */
     public Optional<SettlementView> observe(VillageSite site) {
-        var added = registry().register(site, gameTime.getAsLong());
+        var kind = site.structure().startsWith("minecraft:") ? SettlementDetails.Origin.NATURAL
+            : SettlementDetails.Origin.EXTERNAL;
+        var added = registry().register(site, gameTime.getAsLong(), kind);
         added.ifPresent(this::announce);
         return added;
     }

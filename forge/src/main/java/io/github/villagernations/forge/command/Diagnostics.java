@@ -20,7 +20,7 @@ public final class Diagnostics {
                                 ServerSessions sessions, ModSettings settings) {
         dispatcher.register(Commands.literal("vn")
             .requires(source -> settings.serverSettings().allowsDiagnostics(source::hasPermission))
-            .then(SettlementCommands.tree(sessions))
+            .then(SettlementCommands.tree(sessions, settings))
             .then(Commands.literal("debug").executes(context -> execute(context.getSource(), sessions, true)))
             .then(Commands.literal("validate").executes(context -> execute(context.getSource(), sessions, false))));
     }

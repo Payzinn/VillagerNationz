@@ -12,6 +12,8 @@ public final class ModSettings {
     private final ForgeConfigSpec server;
     private final ForgeConfigSpec.BooleanValue logDiagnostics;
     private final ForgeConfigSpec.IntValue permission;
+    private final ForgeConfigSpec.IntValue grace;
+    private final ForgeConfigSpec.IntValue retry;
 
     public ModSettings(ModLoadingContext context) {
         var local = new ForgeConfigSpec.Builder();
@@ -24,6 +26,10 @@ public final class ModSettings {
         permission = world.translation("config.villagernations.diagnostic_permission")
             .defineInRange("diagnosticPermissionLevel", Settings.Server.DEFAULT.diagnosticPermissionLevel(),
                 Settings.Server.MIN_LEVEL, Settings.Server.MAX_LEVEL);
+        grace = world.translation("config.villagernations.grace_ticks")
+            .defineInRange("abandonmentGraceTicks", 24000, 0, 2400000);
+        retry = world.translation("config.villagernations.retry_ticks")
+            .defineInRange("membershipRetryTicks", 40, 1, 1200);
         server = world.build();
         context.registerConfig(ModConfig.Type.SERVER, server);
     }
@@ -34,6 +40,9 @@ public final class ModSettings {
             LoggerFactory.getLogger(ModSettings.class).info("Villager Nations client configuration loaded");
         }
     }
+
+    public int graceTicks() { return grace.get(); }
+    public int retryTicks() { return retry.get(); }
 
     public Settings.Client clientSettings() {
         return new Settings.Client(logDiagnostics.get());

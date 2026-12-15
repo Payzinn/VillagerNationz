@@ -13,6 +13,14 @@ import io.github.villagernations.forge.discovery.VillageDiscovery;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.living.LivingConversionEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.monster.ZombieVillager;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
@@ -38,6 +46,30 @@ public final class VillagerNationsMod {
             }
         });
         bus.addListener(new VillageDiscovery(sessions)::loaded);
+        bus.addListener(EventPriority.LOWEST, (EntityJoinLevelEvent event) -> {
+            if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof LivingEntity mob
+                    && (mob instanceof Villager || mob instanceof ZombieVillager)) {
+                sessions.residents(level.getServer()).ifPresent(r -> r.join(mob, event.loadedFromDisk(), settings.graceTicks()));
+            }
+        });
+        bus.addListener((EntityLeaveLevelEvent event) -> {
+            if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof LivingEntity mob
+                    && (mob instanceof Villager || mob instanceof ZombieVillager)) {
+                sessions.residents(level.getServer()).ifPresent(r -> r.leave(mob));
+            }
+        });
+        bus.addListener((LivingConversionEvent.Post event) -> {
+            if (event.getEntity().level() instanceof ServerLevel level) {
+                sessions.residents(level.getServer()).ifPresent(r -> r.convert(event.getEntity(), event.getOutcome()));
+            }
+        });
+        bus.addListener((TickEvent.ServerTickEvent event) -> {
+            if (event.phase == TickEvent.Phase.END) {
+                var server = event.getServer();
+                sessions.residents(server).ifPresent(r ->
+                    r.tick(server.overworld(), settings.graceTicks(), settings.retryTicks()));
+            }
+        });
         bus.addListener((ServerStoppedEvent event) -> sessions.stop(event.getServer()));
         bus.addListener((RegisterCommandsEvent event) ->
             Diagnostics.register(event.getDispatcher(), sessions, settings));

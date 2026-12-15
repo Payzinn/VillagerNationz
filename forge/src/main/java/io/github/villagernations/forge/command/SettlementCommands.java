@@ -21,7 +21,7 @@ final class SettlementCommands {
 
     private SettlementCommands() {}
 
-    static LiteralArgumentBuilder<CommandSourceStack> tree(ServerSessions sessions) {
+    static LiteralArgumentBuilder<CommandSourceStack> tree(ServerSessions sessions, io.github.villagernations.forge.config.ModSettings settings) {
         return Commands.literal("settlement")
             .then(Commands.literal("list")
                 .executes(c -> run(c.getSource(), sessions, r -> list(c.getSource(), r, 1)))
@@ -32,7 +32,7 @@ final class SettlementCommands {
                 .executes(c -> {
                     var id = new SettlementId(UuidArgument.getUuid(c, "id"));
                     return run(c.getSource(), sessions, r -> r.queries().settlement(id)
-                        .map(view -> info(c.getSource(), view))
+                        .map(view -> info(c.getSource(), view, r, settings.graceTicks()))
                         .orElseGet(() -> fail(c.getSource(), "message.villagernations.unknown")));
                 })))
             .then(Commands.literal("create").executes(c ->
@@ -58,11 +58,19 @@ final class SettlementCommands {
         return 1;
     }
 
-    private static int info(CommandSourceStack source, SettlementView view) {
+    private static int info(CommandSourceStack source, SettlementView view, WorldRuntime runtime, long grace) {
         source.sendSuccess(() -> view.details().map(d -> Component.translatable("message.villagernations.info",
             view.name(), view.id().value().toString(), d.start().dimensionId(), d.x(), d.y(), d.z(),
             "#%06X".formatted(d.rgb()), d.foundedAtTick())).orElseGet(() ->
                 Component.translatable("message.villagernations.legacy", view.name(), view.id().value().toString())), false);
+        var census = runtime.queries().population(view.id()).orElseThrow();
+        var status = switch (census.status(source.getLevel().getGameTime(), grace)) {
+            case ACTIVE -> Component.translatable("message.villagernations.active");
+            case ABANDONED -> Component.translatable("message.villagernations.abandoned");
+            case DESTROYED -> Component.translatable("message.villagernations.destroyed");
+        };
+        source.sendSuccess(() -> Component.translatable("message.villagernations.census", status, census.total(),
+            census.loaded(), census.unloaded(), census.unknown(), census.converted()), false);
         return 1;
     }
 

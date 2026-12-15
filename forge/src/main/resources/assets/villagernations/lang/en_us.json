@@ -16,5 +16,13 @@
   "message.villagernations.page_missing": "No such page.",
   "message.villagernations.no_start": "No loaded village start in this chunk.",
   "message.villagernations.already_registered": "All village starts in this chunk are already registered.",
-  "message.villagernations.created": "Settlements registered: %1$s."
+  "message.villagernations.created": "Settlements registered: %1$s.",
+  "message.villagernations.active": "Active",
+  "message.villagernations.abandoned": "Abandoned",
+  "message.villagernations.destroyed": "Destroyed",
+  "message.villagernations.census": "%1$s. Population %2$s. Loaded %3$s, unloaded %4$s, unknown %5$s. Includes %6$s zombie villagers.",
+  "config.villagernations.grace_ticks": "Release delay in ticks",
+  "config.villagernations.grace_ticks.tooltip": "Ticks after the last confirmed death until the site stops blocking new settlements (0–2400000).",
+  "config.villagernations.retry_ticks": "Membership retry interval",
+  "config.villagernations.retry_ticks.tooltip": "Ticks between checking unassigned residents and locating bells (1–1200)."
 }

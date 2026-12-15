@@ -129,7 +129,8 @@ public final class Population {
     /** Only an observed conversion can replace a physical UUID. */
     public Optional<NpcView> convert(UUID source, UUID target, Form form) {
         var old = entity(source).orElse(null);
-        if (old == null || old.presence() == Presence.DECEASED || physical.containsKey(target)) return Optional.empty();
+        if (old == null || old.presence() == Presence.DECEASED || old.form() == form
+                || physical.containsKey(target)) return Optional.empty();
         return Optional.of(change(new NpcView(old.id(), target, old.settlement(), form, Presence.LOADED)));
     }
 

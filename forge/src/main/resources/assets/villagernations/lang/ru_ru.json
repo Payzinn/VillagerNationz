@@ -16,5 +16,13 @@
   "message.villagernations.page_missing": "Такой страницы нет.",
   "message.villagernations.no_start": "В этом чанке нет загруженного начала деревни.",
   "message.villagernations.already_registered": "Все деревни с началом в этом чанке уже зарегистрированы.",
-  "message.villagernations.created": "Зарегистрировано поселений: %1$s."
+  "message.villagernations.created": "Зарегистрировано поселений: %1$s.",
+  "message.villagernations.active": "Действующее",
+  "message.villagernations.abandoned": "Заброшено",
+  "message.villagernations.destroyed": "Прекратило существование",
+  "message.villagernations.census": "%1$s. Население %2$s. Загружено %3$s, выгружено %4$s, неизвестно %5$s. Из них зомби-жителей %6$s.",
+  "config.villagernations.grace_ticks": "Задержка освобождения в тиках",
+  "config.villagernations.grace_ticks.tooltip": "Время после последней подтверждённой смерти до снятия ограничения на основание (0–2400000 тиков).",
+  "config.villagernations.retry_ticks": "Интервал проверки принадлежности",
+  "config.villagernations.retry_ticks.tooltip": "Период проверки свободных жителей и поиска колоколов (1–1200 тиков)."
 }

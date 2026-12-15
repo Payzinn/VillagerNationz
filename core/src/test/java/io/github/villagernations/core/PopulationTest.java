@@ -57,6 +57,25 @@ class PopulationTest {
     }
 
     @Test
+    void identicalPhysicalUuidsInDifferentWorldsAreIndependent() {
+        var first = new InMemoryWorldRepository();
+        var second = new InMemoryWorldRepository();
+        try (var a = new WorldRuntime(first, () -> 1, () -> WORLD);
+             var b = new WorldRuntime(second, () -> 1, () -> new UUID(33, 99))) {
+            var site = new VillageSite(new ChunkKey("test:level", 0, 0), "other:village", 0, 0, 0);
+            var view = a.observe(site).orElseThrow();
+            assertEquals(SettlementDetails.Origin.EXTERNAL, view.details().orElseThrow().origin());
+            var row = first.population().join(NPC, Optional.empty(), Optional.of(view.id())).orElseThrow();
+            var other = second.population().join(NPC, Optional.empty(), Optional.of(view.id())).orElseThrow();
+            assertNotEquals(row.id(), other.id());
+            assertTrue(other.settlement().isEmpty());
+            assertTrue(b.queries().npc(row.id()).isEmpty());
+            assertTrue(first.population().join(new UUID(9, 9), Optional.of(row.id()), Optional.empty()).isEmpty());
+            assertEquals(1, a.queries().population(view.id()).orElseThrow().total());
+        }
+    }
+
+    @Test
     void mixedBirthAndUnknownParents() {
         var a = Optional.of(A);
         var b = Optional.of(B);
