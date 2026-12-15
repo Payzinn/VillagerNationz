@@ -20,4 +20,19 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    def apiModule = project(':api')
+    def modules = [apiModule, project]
+    modules.each { inputs.files(it.sourceSets.main.allJava) }
+    doFirst {
+        modules.each { module ->
+            ['compileClasspath', 'runtimeClasspath', 'annotationProcessor'].each { name ->
+                module.configurations[name].allDependencies.each { dep ->
+                    if (module == apiModule || !(dep instanceof ProjectDependency) ||
+                            dep.dependencyProject != apiModule) {
+                        throw new GradleException("Forbidden dependency on ${module.path}:$name")
+                    }
+                }
+            }
+        }
+    }
 }

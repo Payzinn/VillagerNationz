@@ -56,6 +56,15 @@ tasks.matching { it.name in ['runClient', 'runServer', 'runGameTestServer', 'che
     dependsOn 'createSrgToMcp'
 }
 
+def prepareSmokeStructure = tasks.register('prepareSmokeStructure', Copy) {
+    from 'src/gameTest/structures'
+    into 'run/gametest/gameteststructures'
+}
+
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn prepareSmokeStructure
+}
+
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     implementation project(':api')
@@ -102,6 +111,41 @@ tasks.named('jar', Jar) {
 
 reobf {
     jar {}
+}
+
+def verifyProductionJar = tasks.register('verifyProductionJar') {
+    dependsOn 'reobfJar'
+    def archive = tasks.named('jar', Jar).flatMap { it.archiveFile }
+    inputs.file archive
+    doLast {
+        new java.util.zip.ZipFile(archive.get().asFile).withCloseable { zip ->
+            def names = zip.entries().collect { it.name }
+            if (names.size() != names.toSet().size()) {
+                throw new GradleException('Duplicate production JAR entries')
+            }
+            // Only our compiled production classes and declared resources belong in the jar.
+            def expected = ['META-INF/MANIFEST.MF', 'META-INF/mods.toml', 'pack.mcmeta'] as Set
+            [project(':api'), project(':core'), project].each { module ->
+                module.sourceSets.main.output.classesDirs.asFileTree.matching {
+                    include 'io/github/villagernations/**/*.class'
+                    exclude '**/gametest/**', '**/*GameTest*.class'
+                }.visit { entry ->
+                    if (!entry.directory) expected.add(entry.relativePath.pathString)
+                }
+            }
+            def actual = names.findAll { !it.endsWith('/') } as Set
+            if (actual != expected) throw new GradleException('Unexpected production JAR contents')
+            ['api/ApiModule', 'core/CoreModule', 'forge/VillagerNationsMod'].each {
+                if (!actual.contains("io/github/villagernations/${it}.class".toString())) {
+                    throw new GradleException("Missing ${it}")
+                }
+            }
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn verifyProductionJar
 }
 
 tasks.named('build') {
