@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id 'net.minecraftforge.gradle' version '6.0.54'
     id 'java'
@@ -52,10 +54,6 @@ minecraft {
     }
 }
 
-tasks.matching { it.name in ['runClient', 'runServer', 'runGameTestServer', 'check'] }.configureEach {
-    dependsOn 'createSrgToMcp'
-}
-
 def prepareSmokeStructure = tasks.register('prepareSmokeStructure', Copy) {
     from 'src/gameTest/structures'
     into 'run/gametest/gameteststructures'
@@ -65,15 +63,39 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     dependsOn prepareSmokeStructure
 }
 
+def guardCoordinate = "maven.modrinth:guard-villagers:${guard_villagers_version}"
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     implementation project(':api')
     implementation project(':core')
-    runtimeOnly fg.deobf("maven.modrinth:guard-villagers:${guard_villagers_version}")
+    runtimeOnly fg.deobf(guardCoordinate)
 }
 
 // Modrinth's Maven coordinate omits the Minecraft prefix in Implementation-Version.
 def guardModVersion = "${minecraft_version}-${guard_villagers_version}".toString()
+
+// Verify the published jar, since fg.deobf changes its bytes for development.
+def originalGuard = configurations.detachedConfiguration(dependencies.create(guardCoordinate))
+originalGuard.transitive = false
+def verifyGuard = tasks.register('verifyGuardVillagers') {
+    inputs.files originalGuard
+    doLast {
+        def artifact = originalGuard.singleFile
+        def digest = MessageDigest.getInstance('SHA-512').digest(artifact.bytes)
+        if (digest.encodeHex().toString() != guard_villagers_sha512) {
+            throw new GradleException('Guard Villagers SHA-512 verification failed')
+        }
+        new java.util.jar.JarFile(artifact).withCloseable { jar ->
+            if (jar.manifest.mainAttributes.getValue('Implementation-Version') != guardModVersion) {
+                throw new GradleException('Guard Villagers manifest version mismatch')
+            }
+        }
+    }
+}
+
+tasks.matching { it.name in ['runClient', 'runServer', 'runGameTestServer', 'check'] }.configureEach {
+    dependsOn 'createSrgToMcp', verifyGuard
+}
 
 processResources {
     inputs.properties([
