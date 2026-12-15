@@ -12,20 +12,66 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reject tracked private files
+        id: privacy
+        shell: bash
+        run: |
+          git ls-files -z | python3 -c '
+          import sys
+          private = {b"villager-nations-devkit", b"agents.md", b"opencode.json", b"opencode.jsonc", b".opencode"}
+          if any(private.intersection(p.lower().split(b"/")) for p in sys.stdin.buffer.read().split(b"\0")):
+              sys.exit("Private files must not be tracked")
+          '
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - uses: gradle/actions/wrapper-validation@v4
-      - name: Verify the private DevKit is not tracked
-        shell: bash
-        run: |
-          if git ls-files --error-unmatch 'villager-nations-devkit/**' >/dev/null 2>&1; then
-            echo 'Private DevKit must not be tracked.'
-            exit 1
-          fi
       - name: Build and test
-        run: ./gradlew --no-daemon clean build
+        run: ./gradlew --no-daemon clean build > "$RUNNER_TEMP/build.log" 2>&1
       - name: GameTest smoke test
-        run: ./gradlew --no-daemon :forge:runGameTestServer
+        run: |
+          ./gradlew --no-daemon :forge:runGameTestServer > "$RUNNER_TEMP/gametest.log" 2>&1
+          grep -Eq 'All [1-9][0-9]* required tests passed' "$RUNNER_TEMP/gametest.log"
+      - name: Extract safe failure diagnostics
+        if: failure() && steps.privacy.outcome == 'success'
+        id: diagnostics
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          out = temp / "safe-reports"
+          out.mkdir()
+          with (out / "diagnostics.log").open("w") as log:
+              for phase in ("build", "gametest"):
+                  source = temp / (phase + ".log")
+                  if not source.exists():
+                      continue
+                  print(phase, file=log)
+                  text = source.read_text(errors="replace")
+                  for marker in ("BUILD FAILED", "BUILD SUCCESSFUL", "Compilation failed",
+                                 "Could not resolve", "InvalidInjectionException", "Missing mods",
+                                 "Could not find structure file", "required tests failed",
+                                 "verifyProductionJar FAILED", "verification failed"):
+                      if marker in text:
+                          print(marker, file=log)
+          with (out / "tests.txt").open("w") as report:
+              for module in ("api", "core", "forge"):
+                  totals = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
+                  for path in Path(module, "build/test-results/test").glob("TEST-*.xml"):
+                      suite = ET.parse(path).getroot()
+                      for key in totals:
+                          totals[key] += int(suite.get(key, 0))
+                  print(module, totals, file=report)
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.diagnostics.outcome == 'success'
+        with:
+          name: test-diagnostics
+          path: ${{ runner.temp }}/safe-reports/
+          retention-days: 7
