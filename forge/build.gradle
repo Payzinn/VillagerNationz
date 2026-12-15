@@ -14,9 +14,16 @@ base {
 }
 
 repositories {
-    maven {
-        name = 'Modrinth'
-        url = 'https://api.modrinth.com/maven'
+    // The pinned release has no transitive dependencies. Resolve the original
+    // jar directly, without depending on Modrinth's generated Maven POM.
+    ivy {
+        name = 'GuardVillagersRelease'
+        url = 'https://cdn.modrinth.com'
+        patternLayout {
+            artifact "data/H1sntfo8/versions/MOpy8RE8/guardvillagers-${minecraft_version}-[revision].[ext]"
+        }
+        metadataSources { artifact() }
+        content { includeVersion 'maven.modrinth', 'guard-villagers', guard_villagers_version }
     }
 }
 

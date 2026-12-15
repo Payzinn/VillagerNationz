@@ -7,6 +7,15 @@ allprojects {
     version = providers.gradleProperty('mod_version').get()
 
     repositories {
+        // Hosted runners can exhaust Central's shared IP quota, including for
+        // repositories added by ForgeGradle. Keep local repository caches intact.
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            withType(MavenArtifactRepository).configureEach { repo ->
+                if (repo.url?.host == 'repo.maven.apache.org') {
+                    repo.url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+                }
+            }
+        }
         mavenCentral()
     }
 }
