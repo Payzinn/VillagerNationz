@@ -24,6 +24,8 @@ minecraft {
     runs {
         configureEach {
             workingDirectory project.file('run')
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
             mods {
                 villagernations {
                     source sourceSets.main
@@ -46,6 +48,10 @@ minecraft {
             property 'forge.enabledGameTestNamespaces', mod_id
         }
     }
+}
+
+tasks.matching { it.name in ['runClient', 'runServer', 'runGameTestServer', 'check'] }.configureEach {
+    dependsOn 'createSrgToMcp'
 }
 
 dependencies {
