@@ -98,6 +98,7 @@ public final class WorldRuntime implements AutoCloseable {
         var added = registry().register(bell, tick, SettlementDetails.Origin.ARTIFICIAL);
         added.ifPresent(view -> {
             for (UUID id : free) population.join(id, Optional.empty(), Optional.of(view.id()));
+            population.trackFromFounding(view.id());
             announce(view);
         });
         return added;

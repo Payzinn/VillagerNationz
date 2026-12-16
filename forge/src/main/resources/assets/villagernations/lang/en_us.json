@@ -17,6 +17,8 @@
   "message.villagernations.no_start": "No loaded village start in this chunk.",
   "message.villagernations.already_registered": "All village starts in this chunk are already registered.",
   "message.villagernations.created": "Settlements registered: %1$s.",
+  "message.villagernations.incomplete": "Incomplete census, no known survivors",
+  "message.villagernations.partial": "Active, partial census",
   "message.villagernations.active": "Active",
   "message.villagernations.abandoned": "Abandoned",
   "message.villagernations.destroyed": "Destroyed",

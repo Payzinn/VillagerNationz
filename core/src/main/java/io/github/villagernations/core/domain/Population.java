@@ -11,6 +11,8 @@ import java.util.function.Predicate;
 public final class Population {
     private static final class Census {
         final Set<NpcId> members = new LinkedHashSet<>();
+        boolean trackedFromFounding;
+        int recorded;
         int loaded;
         int unknown;
         int converted;
@@ -26,7 +28,7 @@ public final class Population {
         }
 
         PopulationView view() {
-            return new PopulationView(loaded, members.size() - loaded - unknown, unknown, converted, emptySince);
+            return new PopulationView(loaded, members.size() - loaded - unknown, unknown, converted, emptySince, trackedFromFounding);
         }
     }
 
@@ -78,11 +80,18 @@ public final class Population {
         put(row);
     }
 
+    /** Only for an atomic founding roster or its validated save, never inferred from loaded chunks. */
+    public void trackFromFounding(SettlementId id) {
+        var census = groups.get(id);
+        if (census == null || census.recorded < 3) throw new IllegalArgumentException("Missing founding roster");
+        census.trackedFromFounding = true;
+    }
+
     public void restoreEmpty(SettlementId id, long tick) {
         if (!known.test(id) || tick < 0 || census(id).total() != 0 || census(id).emptySince().isPresent()) {
             throw new IllegalArgumentException("Invalid abandonment");
         }
-        group(id).emptySince = OptionalLong.of(tick);
+        if (census(id).trackedFromFounding()) group(id).emptySince = OptionalLong.of(tick);
     }
 
     private void put(NpcView row) {
@@ -94,6 +103,7 @@ public final class Population {
         physical.put(row.entityId(), row.id());
         row.settlement().ifPresent(id -> {
             var group = group(id);
+            if (previous == null || previous.settlement().isEmpty()) group.recorded++;
             group.update(row, 1);
             if (row.presence() != Presence.DECEASED) group.emptySince = OptionalLong.empty();
         });
@@ -141,7 +151,7 @@ public final class Population {
         change(new NpcView(old.id(), entity, old.settlement(), old.form(), reason));
         if (reason == Presence.DECEASED) old.settlement().ifPresent(id -> {
             var group = group(id);
-            if (group.members.isEmpty()) group.emptySince = OptionalLong.of(tick);
+            if (group.trackedFromFounding && group.members.isEmpty()) group.emptySince = OptionalLong.of(tick);
         });
     }
 

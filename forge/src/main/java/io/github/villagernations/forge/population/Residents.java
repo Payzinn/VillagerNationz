@@ -5,6 +5,7 @@ import io.github.villagernations.core.application.WorldRuntime;
 import io.github.villagernations.core.domain.Population;
 import java.util.*;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -31,6 +32,8 @@ public final class Residents {
         // Forge adds the replacement before LivingConversionEvent.Post. Resolve at tick end.
         var inherited = !fromDisk && entity instanceof Villager baby && baby.getAge() == -24000
             ? parents(baby, grace) : Optional.<SettlementId>empty();
+        // A replay must not retain the same resident in both work lists.
+        free.remove(entity.getUUID());
         pending.putIfAbsent(entity.getUUID(), new Arrival(entity, inherited));
     }
 
@@ -119,13 +122,24 @@ public final class Residents {
         return value;
     }
 
+    public int waitingCandidates() { return founders.waiting(); }
+
+    public int queuedResidents() { return pending.size() + free.size(); }
+
+    public int activeCandidates() { return founders.active(); }
+
     public void tick(ServerLevel level, long grace, int retryTicks) {
         for (int count = Math.min(BATCH, pending.size()); count > 0; count--) attach(first(pending), grace);
         if (runtime.tick() % retryTicks == 0) {
+            founders.prune(level);
+            var visited = new HashMap<Long, List<BlockPos>>();
             for (int count = Math.min(BATCH, free.size()); count > 0; count--) {
                 var villager = first(free);
-                attach(new Arrival(villager, Optional.empty()), grace);
-                if (free.containsKey(villager.getUUID())) founders.discover(level, villager.blockPosition());
+                if (villager.isRemoved()) continue;
+                var owner = LocalSites.owner(runtime, level, villager.blockPosition(), grace);
+                if (owner.isPresent()) attach(new Arrival(villager, owner), grace);
+                else free.put(villager.getUUID(), villager);
+                if (free.containsKey(villager.getUUID())) founders.discover(level, villager.blockPosition(), visited);
             }
         }
         founders.tick(level, grace, (villager, row) -> {

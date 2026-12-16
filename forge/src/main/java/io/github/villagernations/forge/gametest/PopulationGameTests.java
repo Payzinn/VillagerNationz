@@ -159,7 +159,21 @@ public final class PopulationGameTests {
                 .equals(row) && !reload.isDirty(), "Failed reconciliation");
             reload.population().leave(entity, NpcView.Presence.DECEASED, 10);
             var dead = RegistryData.decode(reload.save(new CompoundTag()));
-            helper.assertTrue(dead.population().census(owner).emptySince().orElseThrow() == 10, "Last death lost");
+            var partial = dead.population().census(owner);
+            helper.assertTrue(partial.emptySince().isEmpty() && !partial.trackedFromFounding()
+                && partial.status(99999, 0) == PopulationView.Status.INCOMPLETE, "Partial site released");
+            var v3 = dead.save(new CompoundTag());
+            v3.putInt("schemaVersion", 3);
+            v3.getList("settlements", Tag.TAG_COMPOUND).getCompound(0).putLong("emptySince", 10);
+            var upgraded = RegistryData.decode(v3);
+            helper.assertTrue(upgraded.isDirty() && upgraded.population().census(owner).emptySince().isEmpty(),
+                "Legacy timer trusted without coverage");
+            var late = new UUID(42, 4);
+            var arrival = upgraded.population().join(late, Optional.empty(), Optional.of(owner)).orElseThrow();
+            var reopened = RegistryData.decode(upgraded.save(new CompoundTag()));
+            helper.assertTrue(reopened.population().census(owner).unloaded() == 1
+                && reopened.population().entity(late).orElseThrow().settlement().equals(arrival.settlement()),
+                "Late population lost after restart");
             var rows = saved.getList("population", Tag.TAG_COMPOUND);
             rows.add(rows.getCompound(0).copy());
             try {
@@ -172,10 +186,10 @@ public final class PopulationGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "room", batch = "founding")
+    @GameTest(template = "district", batch = "founding")
     public static void occupiedBedsAndFormation(GameTestHelper helper) {
         var level = helper.getLevel();
-        var bell = helper.absolutePos(new BlockPos(4, 2, 4));
+        var bell = helper.absolutePos(new BlockPos(20, 2, 20));
         for (int x = -3; x <= 3; x++) {
             for (int z = -3; z <= 3; z++) level.setBlock(bell.offset(x, -1, z), Blocks.STONE.defaultBlockState(), 2);
         }
@@ -188,8 +202,8 @@ public final class PopulationGameTests {
         helper.runAfterDelay(3, () -> {
             // Keep the fixture independent of AI wandering in from previous batches. A founding
             // villager may already own a HOME ticket even though the bed is physically empty.
-            var people = List.of(helper.spawn(EntityType.VILLAGER, 2, 2, 2),
-                helper.spawn(EntityType.VILLAGER, 3, 2, 2), helper.spawn(EntityType.VILLAGER, 4, 2, 2));
+            var people = List.of(helper.spawn(EntityType.VILLAGER, 18, 2, 18),
+                helper.spawn(EntityType.VILLAGER, 19, 2, 18), helper.spawn(EntityType.VILLAGER, 20, 2, 18));
             for (int i = 0; i < people.size(); i++) {
                 var villager = people.get(i);
                 villager.setNoAi(true);
@@ -200,7 +214,8 @@ public final class PopulationGameTests {
                     net.minecraft.core.GlobalPos.of(level.dimension(), home));
             }
             var clock = new long[1];
-            try (var runtime = new WorldRuntime(new RegistryData(), () -> clock[0], UUID::randomUUID)) {
+            var data = new RegistryData();
+            try (var runtime = new WorldRuntime(data, () -> clock[0], UUID::randomUUID)) {
                 var tracker = new Residents(runtime);
                 people.forEach(v -> tracker.join(v, false, 1));
                 var head = bell.south(2);
@@ -208,9 +223,11 @@ public final class PopulationGameTests {
                 tracker.tick(level, 1, 1200);
                 helper.assertTrue(people.stream().allMatch(v -> Founding.free(runtime.queries().representation(v.getUUID()))), "Missing candidate residents");
                 clock[0]++;
+                helper.assertTrue(tracker.activeCandidates() == 1, "Missing initial trial");
                 var initial = level.getBlockState(head);
                 level.setBlock(head, initial.setValue(BedBlock.OCCUPIED, true), 2);
                 tracker.tick(level, 1, 1200);
+                helper.assertTrue(tracker.activeCandidates() == 0, "Occupied bed did not interrupt trial");
                 level.setBlock(head, initial, 2);
                 // Advance the domain clock only. The physical scene stays fixed and fully loaded.
                 long start = System.nanoTime();
@@ -226,8 +243,94 @@ public final class PopulationGameTests {
                 helper.assertTrue(runtime.queries().members(village.id()).size() == 3, "Missing founders");
                 helper.assertTrue(village.details().orElseThrow().origin() == SettlementDetails.Origin.ARTIFICIAL,
                     "Invalid origin");
+                var restarted = RegistryData.decode(data.save(new CompoundTag()));
+                var pop = restarted.population();
+                helper.assertTrue(pop.census(village.id()).trackedFromFounding(), "Founding roster lost");
+                people.forEach(v -> pop.leave(v.getUUID(), NpcView.Presence.DECEASED, clock[0]));
+                var empty = RegistryData.decode(restarted.save(new CompoundTag())).population().census(village.id());
+                helper.assertTrue(empty.status(clock[0], 1) == PopulationView.Status.ABANDONED
+                    && empty.status(clock[0] + 1, 1) == PopulationView.Status.DESTROYED, "Release timer lost");
             } finally {
                 people.forEach(v -> v.discard());
+                clearBeds(level, bell);
+                level.setBlock(bell, Blocks.AIR.defaultBlockState(), 2);
+            }
+            helper.succeed();
+        });
+    }
+
+    private static void clearBeds(net.minecraft.server.level.ServerLevel level, BlockPos center) {
+        for (int x = -1; x <= 1; x++) {
+            for (int z = 1; z <= 2; z++) level.setBlock(center.offset(x, 0, z), Blocks.AIR.defaultBlockState(), 2);
+        }
+    }
+
+    @GameTest(template = "district", batch = "density")
+    public static void crowdedBells(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var center = helper.absolutePos(new BlockPos(20, 2, 20));
+        var bells = new ArrayList<BlockPos>();
+        for (int x = -3; x <= 3; x++) {
+            for (int z = -3; z <= 3; z++) level.setBlock(center.offset(x, -1, z), Blocks.STONE.defaultBlockState(), 2);
+        }
+        for (int i = 0; i < 20; i++) {
+            var pos = center.offset(i % 5 - 2, 0, i / 5 - 3);
+            bells.add(pos);
+            level.setBlock(pos, Blocks.BELL.defaultBlockState(), 2);
+        }
+        var bed = Blocks.RED_BED.defaultBlockState().setValue(BedBlock.FACING, Direction.SOUTH);
+        for (int x = -1; x <= 1; x++) {
+            level.setBlock(center.offset(x, 0, 1), bed.setValue(BedBlock.PART, BedPart.FOOT), 2);
+            level.setBlock(center.offset(x, 0, 2), bed.setValue(BedBlock.PART, BedPart.HEAD), 2);
+        }
+        helper.runAfterDelay(3, () -> {
+            var people = new ArrayList<net.minecraft.world.entity.npc.Villager>();
+            var clock = new long[1];
+            try (var runtime = new WorldRuntime(new RegistryData(), () -> clock[0], UUID::randomUUID)) {
+                var tracker = new Residents(runtime);
+                for (int i = 0; i < 128; i++) {
+                    var v = helper.spawn(EntityType.VILLAGER, 20, 2, 20);
+                    v.setNoAi(true);
+                    if (i < 3) v.getBrain().setMemory(MemoryModuleType.HOME,
+                        net.minecraft.core.GlobalPos.of(level.dimension(), center.offset(i - 1, 0, 2)));
+                    people.add(v);
+                    tracker.join(v, false, 1);
+                }
+                long[] samples = new long[400];
+                long retry = 0;
+                for (int i = -80; i < samples.length; i++, clock[0]++) {
+                    long start = System.nanoTime();
+                    tracker.tick(level, 1, 40);
+                    if (i >= 0) {
+                        samples[i] = System.nanoTime() - start;
+                        if (i % 40 == 0) retry += samples[i];
+                        helper.assertTrue(tracker.activeCandidates() == 16, "Active candidate count");
+                    }
+                }
+                Arrays.sort(samples);
+                LoggerFactory.getLogger("population").info("loadProfile active={} medianNs={} p95Ns={} retryMeanNs={}",
+                    tracker.activeCandidates(), samples[200], samples[379], retry / 10);
+                helper.assertTrue(runtime.settlementCount() == 0, "Early founding");
+                helper.assertTrue(tracker.waitingCandidates() == 4 && tracker.queuedResidents() == people.size(),
+                    "Queue sizes: " + tracker.waitingCandidates() + " bells, " + tracker.queuedResidents() + " NPCs");
+                tracker.join(people.get(0), true, 1);
+                helper.assertTrue(tracker.queuedResidents() == people.size(), "Replay duplicated queued resident");
+                bells.sort(null);
+                for (int i = 0; i < 16; i++) level.setBlock(bells.get(i), Blocks.AIR.defaultBlockState(), 2);
+                // No retry scans. Only already queued sites can fill the newly vacant slots.
+                tracker.tick(level, 1, 1200);
+                clock[0]++;
+                tracker.tick(level, 1, 1200);
+                helper.assertTrue(tracker.activeCandidates() == 4 && tracker.waitingCandidates() == 0,
+                    "Waiting sites starved");
+                people.forEach(tracker::leave);
+                clock[0]++;
+                tracker.tick(level, 1, 1200);
+                helper.assertTrue(tracker.queuedResidents() == 0 && tracker.activeCandidates() == 0, "Queue leak");
+            } finally {
+                people.forEach(v -> v.discard());
+                clearBeds(level, center);
+                bells.forEach(pos -> level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2));
             }
             helper.succeed();
         });

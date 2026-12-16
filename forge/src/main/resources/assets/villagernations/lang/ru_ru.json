@@ -17,6 +17,8 @@
   "message.villagernations.no_start": "В этом чанке нет загруженного начала деревни.",
   "message.villagernations.already_registered": "Все деревни с началом в этом чанке уже зарегистрированы.",
   "message.villagernations.created": "Зарегистрировано поселений: %1$s.",
+  "message.villagernations.incomplete": "Перепись неполная, отсутствие жителей не подтверждено",
+  "message.villagernations.partial": "Действующее, перепись неполная",
   "message.villagernations.active": "Действующее",
   "message.villagernations.abandoned": "Заброшено",
   "message.villagernations.destroyed": "Прекратило существование",

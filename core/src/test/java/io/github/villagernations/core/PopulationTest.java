@@ -17,6 +17,18 @@ class PopulationTest {
     private static final SettlementId C = new SettlementId(new UUID(7, 8));
 
     @Test
+    void unseenResidentsCanReturnAfterTheLastObservedDeath() {
+        var pop = new Population(WORLD, A::equals, () -> {});
+        pop.join(NPC, Optional.empty(), Optional.of(A));
+        pop.leave(NPC, Presence.DECEASED, 10);
+        assertEquals(PopulationView.Status.INCOMPLETE, pop.census(A).status(100000, 0));
+        assertTrue(pop.census(A).emptySince().isEmpty());
+        var late = pop.join(new UUID(42, 42), Optional.empty(), Optional.of(A)).orElseThrow();
+        assertEquals(Optional.of(A), late.settlement());
+        assertEquals(1, pop.census(A).total());
+    }
+
+    @Test
     void movementReloadConversionAndDeathAreIdempotent() {
         var repo = new InMemoryWorldRepository();
         repo.save(new WorldSnapshot(WORLD, 0, List.of(new SettlementView(A, "А"), new SettlementView(B, "Б"))));
@@ -49,8 +61,7 @@ class PopulationTest {
             pop.leave(cured, Presence.DECEASED, 5);
             pop.leave(cured, Presence.DECEASED, 8);
             assertEquals(0, pop.census(A).total());
-            assertEquals(PopulationView.Status.ABANDONED, pop.census(A).status(9, 5));
-            assertEquals(PopulationView.Status.DESTROYED, pop.census(A).status(10, 5));
+            assertEquals(PopulationView.Status.INCOMPLETE, pop.census(A).status(10, 5));
             assertTrue(pop.join(cured, Optional.empty(), Optional.of(B)).isEmpty());
             assertEquals(Presence.DECEASED, api.npc(id).orElseThrow().presence());
         }
@@ -121,6 +132,13 @@ class PopulationTest {
             var created = runtime.found(proof, village, ids, 3, true, false).orElseThrow();
             assertEquals(SettlementDetails.Origin.ARTIFICIAL, created.details().orElseThrow().origin());
             assertTrue(runtime.found(proof, village, ids, 3, true, false).isEmpty());
+            var pop = repo.population();
+            assertTrue(pop.census(created.id()).trackedFromFounding());
+            long death = clock[0] + 1;
+            for (var id : ids) pop.leave(id, Presence.DECEASED, death);
+            pop.leave(ids.get(2), Presence.DECEASED, death + 3);
+            assertEquals(PopulationView.Status.ABANDONED, pop.census(created.id()).status(death + 4, 5));
+            assertEquals(PopulationView.Status.DESTROYED, pop.census(created.id()).status(death + 5, 5));
             assertEquals(List.of(new SettlementRegistered(created.id(), SettlementDetails.Origin.ARTIFICIAL)), events);
         }
     }

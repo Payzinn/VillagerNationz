@@ -65,7 +65,9 @@ final class SettlementCommands {
                 Component.translatable("message.villagernations.legacy", view.name(), view.id().value().toString())), false);
         var census = runtime.queries().population(view.id()).orElseThrow();
         var status = switch (census.status(source.getLevel().getGameTime(), grace)) {
-            case ACTIVE -> Component.translatable("message.villagernations.active");
+            case INCOMPLETE -> Component.translatable("message.villagernations.incomplete");
+            case ACTIVE -> census.trackedFromFounding() ? Component.translatable("message.villagernations.active")
+                : Component.translatable("message.villagernations.partial");
             case ABANDONED -> Component.translatable("message.villagernations.abandoned");
             case DESTROYED -> Component.translatable("message.villagernations.destroyed");
         };

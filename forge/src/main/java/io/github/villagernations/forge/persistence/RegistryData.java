@@ -23,7 +23,7 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /** Canonical overworld registry shared by all dimensions of one server. */
 public final class RegistryData extends SavedData implements WorldRepository {
-    public static final int SCHEMA_VERSION = 3;
+    public static final int SCHEMA_VERSION = 4;
     private static final String KEY = "villagernations";
     private SettlementRegistry state;
     private Population residents;
@@ -81,7 +81,6 @@ public final class RegistryData extends SavedData implements WorldRepository {
         result.state = new SettlementRegistry(new WorldSnapshot(tag.getUUID("worldId"), tag.getLong("createdAtTick"), views));
         if (version < 3) {
             if (tag.contains("population")) throw new IllegalArgumentException("Unexpected population");
-            result.setDirty();
         } else {
             if (!(tag.get("population") instanceof ListTag people)
                     || (!people.isEmpty() && people.getElementType() != Tag.TAG_COMPOUND)) {
@@ -100,11 +99,22 @@ public final class RegistryData extends SavedData implements WorldRepository {
             }
             for (int i = 0; i < entries.size(); i++) {
                 var entry = entries.getCompound(i);
+                if (version >= 4 && entry.contains("trackedFromFounding")) {
+                    if (!entry.contains("trackedFromFounding", Tag.TAG_BYTE)
+                            || entry.getByte("trackedFromFounding") != 1
+                            || views.get(i).details().map(SettlementDetails::origin).orElse(null)
+                                != SettlementDetails.Origin.ARTIFICIAL) {
+                        throw new IllegalArgumentException("Invalid census coverage");
+                    }
+                    population.trackFromFounding(views.get(i).id());
+                }
+                // A v3 timestamp describes only the last known death. It cannot release a site.
                 if (!entry.contains("emptySince")) continue;
                 if (!entry.contains("emptySince", Tag.TAG_LONG)) throw new IllegalArgumentException("Invalid time");
                 population.restoreEmpty(views.get(i).id(), entry.getLong("emptySince"));
             }
         }
+        if (version < SCHEMA_VERSION) result.setDirty();
         return result;
     }
 
@@ -172,7 +182,9 @@ public final class RegistryData extends SavedData implements WorldRepository {
             entry.putString("name", view.name());
             view.details().ifPresentOrElse(d -> entry.put("details", encode(d)),
                 () -> entry.putBoolean("legacy", true));
-            population().census(view.id()).emptySince().ifPresent(tick -> entry.putLong("emptySince", tick));
+            var census = population().census(view.id());
+            if (census.trackedFromFounding()) entry.putBoolean("trackedFromFounding", true);
+            census.emptySince().ifPresent(tick -> entry.putLong("emptySince", tick));
             entries.add(entry);
         }
         tag.put("settlements", entries);

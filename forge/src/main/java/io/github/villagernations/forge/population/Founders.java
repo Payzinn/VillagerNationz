@@ -22,6 +22,9 @@ final class Founders {
     private static final int RANGE = LocalSites.RADIUS;
     private record Trial(Founding proof, List<BlockPos> beds) {}
     private final Map<BlockPos, Trial> candidates = new TreeMap<>();
+    private static final int WAIT_LIMIT = 64;
+    private final NavigableSet<BlockPos> waiting = new TreeSet<>();
+    private BlockPos cursor;
     private final WorldRuntime runtime;
 
     Founders(WorldRuntime runtime) {
@@ -33,20 +36,56 @@ final class Founders {
             && Math.abs(a.getY() - b.getY()) <= RANGE;
     }
 
-    void discover(ServerLevel level, BlockPos resident) {
+    // One retry batch can contain many villagers in the same chunk. Read each block entity list once.
+    void discover(ServerLevel level, BlockPos resident, Map<Long, List<BlockPos>> visited) {
         for (int x = -1; x <= 1; x++) {
             for (int z = -1; z <= 1; z++) {
-                var chunk = level.getChunkSource().getChunkNow((resident.getX() >> 4) + x, (resident.getZ() >> 4) + z);
-                if (chunk == null) continue;
-                for (var pos : chunk.getBlockEntitiesPos()) {
-                    if (candidates.size() >= CAPACITY) return;
-                    if (near(resident, pos) && chunk.getBlockState(pos).is(Blocks.BELL)) {
-                        candidates.computeIfAbsent(pos.immutable(), key -> new Trial(new Founding(), new ArrayList<>()));
-                    }
+                int cx = (resident.getX() >> 4) + x;
+                int cz = (resident.getZ() >> 4) + z;
+                var bells = visited.computeIfAbsent(net.minecraft.world.level.ChunkPos.asLong(cx, cz), key -> {
+                    var chunk = level.getChunkSource().getChunkNow(cx, cz);
+                    if (chunk == null) return List.of();
+                    return chunk.getBlockEntitiesPos().stream().filter(p -> chunk.getBlockState(p).is(Blocks.BELL))
+                        .sorted().toList();
+                });
+                for (var pos : bells) {
+                    if (near(resident, pos) && !candidates.containsKey(pos)) enqueue(pos);
                 }
             }
         }
     }
+
+    // Keep the next bounded window in circular position order, even when discovery always
+    // starts in the same chunk. Waiting bells have no proof and earn no elapsed time.
+    private void enqueue(BlockPos pos) {
+        if (waiting.add(pos.immutable()) && waiting.size() > WAIT_LIMIT) {
+            var tail = cursor == null ? null : waiting.floor(cursor);
+            waiting.remove(tail == null ? waiting.last() : tail);
+        }
+    }
+
+    private void admit(ServerLevel level) {
+        while (candidates.size() < CAPACITY && !waiting.isEmpty()) {
+            var next = cursor == null ? null : waiting.higher(cursor);
+            cursor = next == null ? waiting.first() : next;
+            waiting.remove(cursor);
+            var chunk = LocalSites.loaded(level, cursor);
+            if (chunk != null && chunk.getBlockState(cursor).is(Blocks.BELL)) {
+                candidates.put(cursor, new Trial(new Founding(), new ArrayList<>()));
+            }
+        }
+    }
+
+    void prune(ServerLevel level) {
+        waiting.removeIf(pos -> {
+            var chunk = LocalSites.loaded(level, pos);
+            return chunk == null || !chunk.getBlockState(pos).is(Blocks.BELL);
+        });
+    }
+
+    int waiting() { return waiting.size(); }
+
+    int active() { return candidates.size(); }
 
     private boolean available(ServerLevel level, BlockPos pos, Set<BlockPos> residents,
                               Set<BlockPos> claimed, Set<BlockPos> sleeping) {
@@ -84,7 +123,19 @@ final class Founders {
         return false;
     }
 
+    private record Observation(boolean free, Optional<BlockPos> home, Optional<BlockPos> sleeping) {}
+
+    private Observation observe(Villager v) {
+        return new Observation(v.isAlive() && Founding.free(runtime.populationStore().entity(v.getUUID())),
+            v.getBrain().getMemory(MemoryModuleType.HOME).filter(h -> h.dimension() == v.level().dimension())
+                .map(net.minecraft.core.GlobalPos::pos), v.getSleepingPos());
+    }
+
     void tick(ServerLevel level, long grace, BiConsumer<Villager, NpcView> mark) {
+        admit(level);
+        if (candidates.isEmpty()) return;
+        // Never retain an entity or a HOME observation across ticks.
+        var observations = new IdentityHashMap<Villager, Observation>();
         candidates.entrySet().removeIf(entry -> {
             var bell = entry.getKey();
             var chunk = LocalSites.loaded(level, bell);
@@ -96,16 +147,13 @@ final class Founders {
             var claimed = new HashSet<BlockPos>();
             var population = runtime.populationStore();
             for (var villager : villagers) {
-                boolean free = villager.isAlive() && near(bell, villager.blockPosition())
-                    && Founding.free(population.entity(villager.getUUID()));
-                if (free) {
+                var state = observations.computeIfAbsent(villager, this::observe);
+                if (state.free() && near(bell, villager.blockPosition())) {
                     available.add(villager);
-                    villager.getSleepingPos().ifPresent(sleeping::add);
-                    villager.getBrain().getMemory(MemoryModuleType.HOME)
-                        .filter(home -> home.dimension() == level.dimension()).ifPresent(home -> residents.add(home.pos()));
+                    state.sleeping().ifPresent(sleeping::add);
+                    state.home().ifPresent(residents::add);
                 } else {
-                    villager.getBrain().getMemory(MemoryModuleType.HOME)
-                        .filter(home -> home.dimension() == level.dimension()).ifPresent(home -> claimed.add(home.pos()));
+                    state.home().ifPresent(claimed::add);
                 }
             }
             if (available.size() < 3 || LocalSites.overlap(runtime, level, bell, grace)) return true;
@@ -118,6 +166,7 @@ final class Founders {
             var result = runtime.found(trial.proof(), site, available.stream().map(Villager::getUUID).toList(),
                 trial.beds().size(), true, false);
             if (result.isPresent()) {
+                observations.clear();
                 for (var villager : available) mark.accept(villager, population.entity(villager.getUUID()).orElseThrow());
             }
             return result.isPresent();
