@@ -7,6 +7,8 @@ import io.github.villagernations.core.domain.SettlementRegistry;
 import io.github.villagernations.core.domain.VillageSite;
 import io.github.villagernations.core.domain.Population;
 import io.github.villagernations.core.domain.Founding;
+import io.github.villagernations.core.domain.Reputation;
+import io.github.villagernations.core.domain.ReputationRules;
 import io.github.villagernations.core.domain.Territories;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -26,6 +28,10 @@ import java.util.random.RandomGenerator;
 public final class WorldRuntime implements AutoCloseable {
     private final Thread owner = Thread.currentThread();
     private final VillagerNationsApi queries = new VillagerNationsApi() {
+        public Optional<Standing> reputation(PlayerId player, SettlementId id) {
+            var pair = new Reputation.Pair(player, id);
+            return settlement(id).map(v -> registry().reputation().view(pair, rules.get()));
+        }
         public Optional<TerritoryView> owner(ChunkKey key) { return registry().territories().owner(key); }
         public List<ChunkKey> territory(SettlementId id) { return registry().territories().land(id); }
         public Optional<NpcView> npc(NpcId id) { return populationStore().find(id); }
@@ -40,6 +46,8 @@ public final class WorldRuntime implements AutoCloseable {
     };
     private final LongSupplier gameTime;
     private final Consumer<SettlementRegistered> events;
+    private final Supplier<ReputationRules> rules;
+    private final Consumer<Reputation.Changed> changes;
     private WorldRepository repository;
     private boolean debug;
 
@@ -49,6 +57,14 @@ public final class WorldRuntime implements AutoCloseable {
 
     public WorldRuntime(WorldRepository repository, LongSupplier gameTime, Supplier<UUID> ids,
                         Consumer<SettlementRegistered> events) {
+        this(repository, gameTime, ids, events, () -> ReputationRules.DEFAULT, change -> {});
+    }
+
+    public WorldRuntime(WorldRepository repository, LongSupplier gameTime, Supplier<UUID> ids,
+                        Consumer<SettlementRegistered> events, Supplier<ReputationRules> rules,
+                        Consumer<Reputation.Changed> changes) {
+        this.rules = Objects.requireNonNull(rules);
+        this.changes = Objects.requireNonNull(changes);
         this.events = Objects.requireNonNull(events);
         this.repository = Objects.requireNonNull(repository);
         this.gameTime = Objects.requireNonNull(gameTime);
@@ -78,6 +94,18 @@ public final class WorldRuntime implements AutoCloseable {
     public Population populationStore() {
         checkActive();
         return repository.population();
+    }
+
+    /** Only the authoritative adapter submits actions. There is no client write API. */
+    public Optional<Reputation.Changed> record(Reputation.Action action) {
+        var state = registry();
+        var change = state.find(action.pair().settlement()).flatMap(v ->
+            state.reputation().apply(action, tick(), rules.get(), v.name()));
+        change.ifPresent(value -> {
+            repository.markChanged();
+            changes.accept(value);
+        });
+        return change;
     }
 
     public long tick() {

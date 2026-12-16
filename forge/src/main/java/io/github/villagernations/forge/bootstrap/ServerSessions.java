@@ -3,6 +3,8 @@ package io.github.villagernations.forge.bootstrap;
 import io.github.villagernations.core.application.WorldRuntime;
 import io.github.villagernations.forge.persistence.RegistryData;
 import io.github.villagernations.forge.population.Residents;
+import io.github.villagernations.forge.config.ModSettings;
+import io.github.villagernations.forge.reputation.ReputationEvents;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -17,20 +19,28 @@ public final class ServerSessions {
     private final Map<MinecraftServer, WorldRuntime> sessions = new IdentityHashMap<>();
 
     private final Map<MinecraftServer, Residents> trackers = new IdentityHashMap<>();
+    private final Map<MinecraftServer, ReputationEvents> reputations = new IdentityHashMap<>();
+
+    public synchronized Optional<ReputationEvents> reputation(MinecraftServer server) {
+        requireServerThread(server);
+        return Optional.ofNullable(reputations.get(server));
+    }
 
     public synchronized Optional<Residents> residents(MinecraftServer server) {
         requireServerThread(server);
         return Optional.ofNullable(trackers.get(server));
     }
 
-    public synchronized void start(MinecraftServer server) {
+    public synchronized void start(MinecraftServer server, ModSettings settings) {
         requireServerThread(server);
         if (sessions.containsKey(server)) return;
         try {
             var runtime = new WorldRuntime(RegistryData.open(server), server.overworld()::getGameTime,
-                WorldRuntime.randomIds(new Random()), event -> LOGGER.debug("Settlement registered: {}", event.id()));
+                WorldRuntime.randomIds(new Random()), event -> LOGGER.debug("Settlement registered: {}", event.id()),
+                settings::reputation, change -> LOGGER.debug("Reputation change committed #{}", change.sequence()));
             sessions.put(server, runtime);
             trackers.put(server, new Residents(runtime));
+            reputations.put(server, new ReputationEvents(runtime, id -> server.getPlayerList().getPlayer(id)));
             LOGGER.info("Villager Nations started in overworld, schema {}", RegistryData.SCHEMA_VERSION);
         } catch (IllegalStateException | IllegalArgumentException failure) {
             LOGGER.error("Villager Nations unavailable; overworld registry left untouched", failure);
@@ -45,6 +55,7 @@ public final class ServerSessions {
     public synchronized void stop(MinecraftServer server) {
         requireServerThread(server);
         trackers.remove(server);
+        reputations.remove(server);
         WorldRuntime runtime = sessions.remove(server);
         if (runtime != null) {
             runtime.close();

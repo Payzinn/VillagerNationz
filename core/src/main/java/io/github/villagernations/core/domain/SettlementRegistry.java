@@ -35,6 +35,9 @@ public final class SettlementRegistry {
     private final Map<String, Integer> suffixes = new HashMap<>();
 
     private final Territories territories = new Territories();
+    private final Reputation reputation = new Reputation();
+
+    public Reputation reputation() { return reputation; }
 
     public Territories territories() { return territories; }
 

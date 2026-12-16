@@ -7,6 +7,8 @@ import io.github.villagernations.api.model.ChunkKey;
 import io.github.villagernations.api.model.NpcId;
 import io.github.villagernations.api.model.NpcView;
 import io.github.villagernations.api.model.PopulationView;
+import io.github.villagernations.api.model.PlayerId;
+import io.github.villagernations.api.model.Standing;
 import io.github.villagernations.api.model.TerritoryView;
 import java.util.List;
 import java.util.Objects;
@@ -25,6 +27,9 @@ public interface VillagerNationsApi {
 
     /** Returns an immutable snapshot or throws IllegalStateException outside the session. */
     WorldSnapshot snapshot();
+
+    /** Empty for an unknown settlement. An unseen player has zero points. */
+    Optional<Standing> reputation(PlayerId player, SettlementId settlement);
 
     /** Logical identity, including confirmed deaths. */
     Optional<NpcView> npc(NpcId id);

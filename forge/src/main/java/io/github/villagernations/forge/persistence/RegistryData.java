@@ -23,7 +23,7 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /** Canonical overworld registry shared by all dimensions of one server. */
 public final class RegistryData extends SavedData implements WorldRepository {
-    public static final int SCHEMA_VERSION = 5;
+    public static final int SCHEMA_VERSION = 6;
     private static final String KEY = "villagernations";
     private SettlementRegistry state;
     private Population residents;
@@ -117,6 +117,7 @@ public final class RegistryData extends SavedData implements WorldRepository {
                 population.restoreEmpty(views.get(i).id(), entry.getLong("emptySince"));
             }
         }
+        if (version >= 6) ReputationTags.read(tag, result.state);
         if (version < SCHEMA_VERSION) result.setDirty();
         return result;
     }
@@ -163,7 +164,8 @@ public final class RegistryData extends SavedData implements WorldRepository {
     @Override
     public void save(WorldSnapshot next) {
         if (!next.equals(load().orElse(null))) {
-            if (residents != null && !residents.snapshot().isEmpty()) {
+            if ((residents != null && !residents.snapshot().isEmpty())
+                    || (state != null && state.reputation().sequence() != 0)) {
                 throw new IllegalStateException("Cannot replace a populated registry");
             }
             state = new SettlementRegistry(next);
@@ -205,6 +207,7 @@ public final class RegistryData extends SavedData implements WorldRepository {
             people.add(person);
         }
         tag.put("population", people);
+        ReputationTags.write(tag, state.reputation());
         return tag;
     }
 }

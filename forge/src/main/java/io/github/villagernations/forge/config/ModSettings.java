@@ -1,6 +1,7 @@
 package io.github.villagernations.forge.config;
 
 import io.github.villagernations.core.application.policy.Settings;
+import io.github.villagernations.core.domain.ReputationRules;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
@@ -17,6 +18,9 @@ public final class ModSettings {
 
     private final ForgeConfigSpec.IntValue territoryTicks;
     private final ForgeConfigSpec.BooleanValue expansion;
+    private final ForgeConfigSpec.ConfigValue<String> tiers;
+    private final ForgeConfigSpec.IntValue trades;
+    private final ForgeConfigSpec.IntValue gifts;
 
     public ModSettings(ModLoadingContext context) {
         var local = new ForgeConfigSpec.Builder();
@@ -36,6 +40,20 @@ public final class ModSettings {
         territoryTicks = world.translation("config.villagernations.territory_ticks")
             .defineInRange("territoryIntervalTicks", 24000, 200, 2400000);
         expansion = world.translation("config.villagernations.expansion").define("territoryExpansion", true);
+        tiers = world.translation("config.villagernations.reputation_tiers")
+            .define("reputationThresholds", ReputationRules.DEFAULT_TIERS, value -> {
+                if (!(value instanceof String text)) return false;
+                try {
+                    ReputationRules.parse(text, 5, 5);
+                    return true;
+                } catch (IllegalArgumentException invalid) {
+                    return false;
+                }
+            });
+        trades = world.translation("config.villagernations.reputation_trades")
+            .defineInRange("reputationTradesPerDay", ReputationRules.DEFAULT.tradesPerDay(), 1, 100);
+        gifts = world.translation("config.villagernations.reputation_gifts")
+            .defineInRange("reputationGiftPointsPerDay", ReputationRules.DEFAULT.giftPointsPerDay(), 1, 100);
         server = world.build();
         context.registerConfig(ModConfig.Type.SERVER, server);
     }
@@ -49,6 +67,7 @@ public final class ModSettings {
 
     public int territoryTicks() { return territoryTicks.get(); }
     public boolean expansion() { return expansion.get(); }
+    public ReputationRules reputation() { return ReputationRules.parse(tiers.get(), trades.get(), gifts.get()); }
     public int graceTicks() { return grace.get(); }
     public int retryTicks() { return retry.get(); }
 

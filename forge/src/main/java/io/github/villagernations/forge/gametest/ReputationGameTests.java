@@ -1,0 +1,272 @@
+package io.github.villagernations.forge.gametest;
+
+import com.mojang.authlib.GameProfile;
+import io.github.villagernations.api.model.*;
+import io.github.villagernations.core.application.WorldRuntime;
+import io.github.villagernations.core.domain.*;
+import io.github.villagernations.core.domain.Reputation.*;
+import io.github.villagernations.forge.VillagerNationsMod;
+import io.github.villagernations.forge.persistence.RegistryData;
+import io.github.villagernations.forge.reputation.*;
+import io.netty.buffer.Unpooled;
+import java.util.*;
+import net.minecraft.gametest.framework.*;
+import net.minecraft.nbt.*;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.*;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.gossip.GossipType;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.raid.Raid;
+import net.minecraft.world.inventory.MerchantMenu;
+import net.minecraft.world.item.*;
+import net.minecraft.world.item.trading.*;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.event.entity.living.*;
+import net.minecraftforge.event.entity.player.*;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder(VillagerNationsMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class ReputationGameTests {
+    private ReputationGameTests() {}
+
+    private static final String ROOM = "populationgametests.room";
+    private static final ChunkKey CENTER = new ChunkKey("minecraft:overworld", 0, 0);
+
+    private static SettlementId village(WorldRuntime runtime) {
+        return runtime.observe(new VillageSite(CENTER, "minecraft:village_plains", 8, 64, 8)).orElseThrow().id();
+    }
+
+    private static int score(WorldRuntime runtime, Pair key) {
+        return runtime.queries().reputation(key.player(), key.settlement()).orElseThrow()
+            .reputation().points().intValueExact();
+    }
+
+    @GameTest(template = ROOM)
+    public static void reputationMigration(GameTestHelper h) {
+        var data = new RegistryData();
+        SettlementId id;
+        try (var runtime = new WorldRuntime(data, () -> 20, UUID::randomUUID)) {
+            id = village(runtime);
+            runtime.updateTerritories(0, 200, false, k -> Optional.empty(), () -> true);
+        }
+        var previous = data.save(new CompoundTag());
+        previous.putInt("schemaVersion", 5);
+        previous.remove("reputations");
+        previous.remove("reputationSequence");
+        var migrated = RegistryData.decode(previous);
+        var key = new Pair(new PlayerId(new UUID(40, 4)), id);
+        var event = new Action(new UUID(4, 1), 20, key, Cause.EMERALD_BLOCK);
+        var history = new ArrayList<Changed>();
+        try (var runtime = new WorldRuntime(migrated, () -> 20, UUID::randomUUID, ignored -> {},
+                () -> ReputationRules.DEFAULT, history::add)) {
+            h.assertTrue(migrated.isDirty() && score(runtime, key) == 0
+                && runtime.queries().owner(CENTER).orElseThrow().owner().equals(id), "Lost v5 territory");
+            migrated.setDirty(false);
+            runtime.record(event).orElseThrow();
+            h.assertTrue(runtime.record(event).isEmpty() && history.size() == 1 && history.get(0).after() == 5
+                && migrated.isDirty(), "Repeated history or missing write");
+        }
+        var tag = migrated.save(new CompoundTag());
+        var reload = RegistryData.decode(tag);
+        try (var session = new WorldRuntime(reload, () -> 20, UUID::randomUUID)) {
+            h.assertTrue(score(session, key) == 5 && session.record(event).isEmpty()
+                && session.record(new Action(new UUID(4, 2), 20, key, Cause.EMERALD)).isEmpty()
+                && !reload.isDirty(), "Score, duplicate guard or gift limit lost");
+        }
+        var rows = tag.getList("reputations", Tag.TAG_COMPOUND);
+        rows.add(rows.getCompound(0).copy());
+        try {
+            RegistryData.decode(tag);
+            h.fail("Duplicate reputation accepted");
+        } catch (IllegalArgumentException expected) {
+            h.assertTrue(rows.size() == 2, "Corrupt input changed");
+        }
+        h.succeed();
+    }
+
+    private static MerchantOffer offer(int base) {
+        return new MerchantOffer(new ItemStack(Items.EMERALD, base), new ItemStack(Items.APPLE), 20, 1, 0.1f);
+    }
+
+    @GameTest(template = ROOM)
+    public static void actualPriceEdges(GameTestHelper h) {
+        var v = h.spawn(EntityType.VILLAGER, 2, 2, 2);
+        var buyer = h.makeMockPlayer();
+        int[] scores = {-40, -11, -10, 10, 11, 50, 51, 80, 81, 100};
+        int[] prices = {25, 25, 20, 20, 18, 18, 16, 16, 14, 14};
+        for (int i = 0; i < scores.length; i++) {
+            var offers = new MerchantOffers();
+            offers.add(offer(20));
+            offers.add(offer(1));
+            offers.add(offer(64));
+            v.setOffers(offers);
+            v.setTradingPlayer(buyer);
+            var status = ReputationRules.DEFAULT.status(scores[i]);
+            TradePrices.apply(v, buyer, status);
+            TradePrices.apply(v, buyer, status);
+            var current = v.getOffers().get(0);
+            h.assertTrue(current.getCostA().getCount() == prices[i]
+                && !current.take(new ItemStack(Items.EMERALD, prices[i] - 1), ItemStack.EMPTY)
+                && current.take(new ItemStack(Items.EMERALD, prices[i]), ItemStack.EMPTY), "Wrong payment");
+            h.assertTrue(!offers.get(1).take(ItemStack.EMPTY, ItemStack.EMPTY)
+                && offers.get(1).getCostA().getCount() == 1 && offers.get(2).getCostA().getCount() <= 64,
+                "Invalid stack size");
+            var buffer = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                offers.writeToStream(buffer);
+                h.assertTrue(MerchantOffers.createFromStream(buffer).get(0).getCostA().getCount() == prices[i],
+                    "Client quote differs from server");
+            } finally {
+                buffer.release();
+            }
+            h.assertTrue(new MerchantOffer(current.createTag()).getCostA().getCount() == 20,
+                "Session adjustment persisted");
+            v.setTradingPlayer(null);
+            h.assertTrue(current.getCostA().getCount() == 20, "Price leaked after close");
+        }
+        v.discard();
+        h.succeed();
+    }
+
+    /** Route real vanilla menu and payment callbacks to an isolated registry for the duration of one test. */
+    public record Bridge(ReputationEvents events) {
+        @SubscribeEvent public void opened(PlayerContainerEvent.Open e) { events.opened(e); }
+        @SubscribeEvent public void traded(TradeWithVillagerEvent e) { events.trade(e); }
+        @SubscribeEvent public void clicked(PlayerInteractEvent.EntityInteract e) { events.interact(e); }
+        @SubscribeEvent public void hurt(LivingDamageEvent e) { events.hurt(e); }
+        @SubscribeEvent public void death(LivingDeathEvent e) { events.death(e); }
+    }
+
+    private static ServerPlayer player(GameTestHelper h, int index) {
+        return new FakePlayer(h.getLevel(), new GameProfile(new UUID(923, index), "Tester" + index));
+    }
+
+    private static Villager member(GameTestHelper h, WorldRuntime r, SettlementId id, int x) {
+        var v = h.spawn(EntityType.VILLAGER, x, 2, 3);
+        v.setNoAi(true);
+        r.populationStore().join(v.getUUID(), Optional.empty(), Optional.of(id)).orElseThrow();
+        return v;
+    }
+
+    @GameTest(template = ROOM)
+    public static void twoCustomers(GameTestHelper h) {
+        var a = player(h, 1);
+        var b = player(h, 2);
+        var players = Map.of(a.getUUID(), a, b.getUUID(), b);
+        try (var runtime = new WorldRuntime(new RegistryData(), () -> 10, UUID::randomUUID)) {
+            var id = village(runtime);
+            var v = member(h, runtime, id, 2);
+            var offers = new MerchantOffers();
+            offers.add(offer(20));
+            v.setOffers(offers);
+            var key = new Pair(new PlayerId(a.getUUID()), id);
+            runtime.record(new Action(UUID.randomUUID(), 10, key, Cause.CURE)).orElseThrow();
+            var events = new ReputationEvents(runtime, players::get);
+            var bridge = new Bridge(events);
+            MinecraftForge.EVENT_BUS.register(bridge);
+            try {
+                v.getGossips().add(a.getUUID(), GossipType.MINOR_POSITIVE, 10);
+                a.addEffect(new MobEffectInstance(MobEffects.HERO_OF_THE_VILLAGE, 100, 0));
+                a.interactOn(v, InteractionHand.MAIN_HAND);
+                var menu = (MerchantMenu) a.containerMenu;
+                // 20 - 1 from gossip - 6 from Hero, then 10 percent off 13.
+                h.assertTrue(menu.getOffers().get(0).getCostA().getCount() == 12, "Gossip or hero price lost");
+                menu.getSlot(0).set(new ItemStack(Items.EMERALD, 12));
+                var output = menu.getSlot(2);
+                h.assertTrue(output.hasItem(), "No trade result");
+                output.onTake(a, output.remove(1));
+                events.trade(new TradeWithVillagerEvent(a, offers.get(0), v));
+                h.assertTrue(score(runtime, key) == 21 && offers.get(0).getUses() == 1
+                    && menu.getSlot(0).getItem().isEmpty(), "Trade not charged exactly once");
+                a.closeContainer();
+                b.interactOn(v, InteractionHand.MAIN_HAND);
+                h.assertTrue(((MerchantMenu) b.containerMenu).getOffers().get(0).getCostA().getCount() == 20
+                    && score(runtime, new Pair(new PlayerId(b.getUUID()), id)) == 0, "Second customer inherited discount");
+                b.closeContainer();
+            } finally {
+                MinecraftForge.EVENT_BUS.unregister(bridge);
+                v.discard();
+            }
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = ROOM)
+    public static void attributionAndDonation(GameTestHelper h) {
+        var p = player(h, 3);
+        long[] clock = {1};
+        try (var runtime = new WorldRuntime(new RegistryData(), () -> clock[0], UUID::randomUUID)) {
+            var id = village(runtime);
+            var key = new Pair(new PlayerId(p.getUUID()), id);
+            var events = new ReputationEvents(runtime, uuid -> p.getUUID().equals(uuid) ? p : null);
+            var bridge = new Bridge(events);
+            MinecraftForge.EVENT_BUS.register(bridge);
+            var seller = member(h, runtime, id, 1);
+            var offers = new MerchantOffers();
+            offers.add(offer(20));
+            seller.setOffers(offers);
+            try {
+                var source = p.damageSources().playerAttack(p);
+                var hit = new LivingDamageEvent(seller, source, 1);
+                events.hurt(hit);
+                events.hurt(hit);
+                events.hurt(new LivingDamageEvent(seller, p.damageSources().playerAttack(player(h, 5)), 1));
+                events.death(new LivingDeathEvent(seller, p.damageSources().fall()));
+                h.assertTrue(score(runtime, key) == -5, "Invalid damage attribution");
+                for (int i = 0; i < 2; i++) {
+                    var victim = member(h, runtime, id, i + 3);
+                    victim.hurt(source, 100);
+                    events.death(new LivingDeathEvent(victim, source));
+                    victim.discard();
+                }
+                h.assertTrue(score(runtime, key) == -55, "Lethal hit counted twice");
+                p.interactOn(seller, InteractionHand.MAIN_HAND);
+                h.assertTrue(!(p.containerMenu instanceof MerchantMenu) && !seller.isTrading(), "Hostile trade allowed");
+                p.setShiftKeyDown(true);
+                p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.EMERALD_BLOCK, 4));
+                for (int i = 0; i < 3; i++) {
+                    p.interactOn(seller, InteractionHand.MAIN_HAND);
+                    clock[0]++;
+                    p.interactOn(seller, InteractionHand.MAIN_HAND);
+                    clock[0] += Reputation.DAY;
+                }
+                h.assertTrue(score(runtime, key) == -40 && p.getMainHandItem().getCount() == 1,
+                    "Gift cost or quota mismatch");
+                p.setShiftKeyDown(false);
+                p.interactOn(seller, InteractionHand.MAIN_HAND);
+                h.assertTrue(p.containerMenu instanceof MerchantMenu && offers.get(0).getCostA().getCount() == 25,
+                    "Trade not restored");
+                p.closeContainer();
+                var raid = new Raid(5, h.getLevel(), new net.minecraft.core.BlockPos(8, 64, 8));
+                raid.addHeroOfTheVillage(p);
+                events.rewardHero(p, raid);
+                h.assertTrue(score(runtime, key) == -40, "Unfinished raid rewarded");
+                var nbt = raid.save(new CompoundTag());
+                nbt.putString("Status", "victory");
+                events.rewardHero(p, new Raid(h.getLevel(), nbt));
+                h.assertTrue(score(runtime, key) == -15, "Winning defender missed");
+                var zombie = h.spawn(EntityType.ZOMBIE_VILLAGER, 4, 2, 4);
+                var cure = new CompoundTag();
+                zombie.addAdditionalSaveData(cure);
+                cure.putUUID("ConversionPlayer", p.getUUID());
+                cure.putInt("ConversionTime", 10);
+                zombie.readAdditionalSaveData(cure);
+                events.cure(zombie, seller);
+                events.cure(zombie, seller);
+                h.assertTrue(score(runtime, key) == 5, "Cure attribution failed");
+                zombie.discard();
+            } finally {
+                MinecraftForge.EVENT_BUS.unregister(bridge);
+                seller.discard();
+            }
+        }
+        h.succeed();
+    }
+}

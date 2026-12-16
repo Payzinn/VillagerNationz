@@ -413,7 +413,7 @@ public final class PopulationGameTests {
             helper.assertTrue(runtime.queries().owner(center).orElseThrow().owner().equals(first), "Center taken");
             saved = data.save(new CompoundTag());
         }
-        helper.assertTrue(saved.getInt("schemaVersion") == 5, "Unexpected schema change");
+        helper.assertTrue(saved.getInt("schemaVersion") == RegistryData.SCHEMA_VERSION, "Unexpected schema change");
         var reload = RegistryData.decode(saved);
         helper.assertTrue(reload.save(new CompoundTag()).equals(saved), "Territory save changed on reload");
         try (var runtime = new WorldRuntime(reload, () -> clock[0], UUID::randomUUID)) {
