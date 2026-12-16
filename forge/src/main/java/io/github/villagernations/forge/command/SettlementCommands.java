@@ -2,6 +2,7 @@ package io.github.villagernations.forge.command;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import io.github.villagernations.api.model.PopulationView;
 import io.github.villagernations.api.model.SettlementId;
 import io.github.villagernations.api.model.SettlementView;
 import io.github.villagernations.core.application.WorldRuntime;
@@ -64,7 +65,8 @@ final class SettlementCommands {
             "#%06X".formatted(d.rgb()), d.foundedAtTick())).orElseGet(() ->
                 Component.translatable("message.villagernations.legacy", view.name(), view.id().value().toString())), false);
         var census = runtime.queries().population(view.id()).orElseThrow();
-        var status = switch (census.status(source.getLevel().getGameTime(), grace)) {
+        var state = census.status(runtime.tick(), grace);
+        var status = switch (state) {
             case INCOMPLETE -> Component.translatable("message.villagernations.incomplete");
             case ACTIVE -> census.trackedFromFounding() ? Component.translatable("message.villagernations.active")
                 : Component.translatable("message.villagernations.partial");
@@ -73,6 +75,18 @@ final class SettlementCommands {
         };
         source.sendSuccess(() -> Component.translatable("message.villagernations.census", status, census.total(),
             census.loaded(), census.unloaded(), census.unknown(), census.converted()), false);
+        if (view.details().isPresent() && state != PopulationView.Status.DESTROYED) {
+            var territory = runtime.territoryState(view.id());
+            if (territory.land().isEmpty()) {
+                source.sendSuccess(() -> Component.translatable(territory.initialized()
+                    ? "message.villagernations.land_waiting" : "message.villagernations.land_pending",
+                    territory.due()), false);
+            } else {
+                var start = territory.land().get(0);
+                source.sendSuccess(() -> Component.translatable("message.villagernations.land_start",
+                    start.chunkX(), start.chunkZ()), false);
+            }
+        }
         return 1;
     }
 

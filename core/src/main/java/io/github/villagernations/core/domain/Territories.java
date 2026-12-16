@@ -10,6 +10,8 @@ public final class Territories {
     public static final int LIMIT = 64;
     public static final int BATCH = 8;
     private static final int SURVEY_SIZE = 9;
+    // Row-major survey indices sorted by Manhattan distance, then ascending X and Z.
+    private static final int[] ALTERNATIVES = {3, 1, 7, 5, 0, 6, 2, 8};
     private static final int WORLD_EDGE = 1_875_000;
 
     /** Empty optional means unavailable. A present zero is a surveyed empty chunk. */
@@ -33,6 +35,7 @@ public final class Territories {
 
     private static final class Estate {
         final ChunkKey center;
+        final ChunkKey structureStart;
         final int drive;
         final LinkedHashSet<ChunkKey> land = new LinkedHashSet<>();
         final int[] sites = new int[SURVEY_SIZE];
@@ -41,12 +44,19 @@ public final class Territories {
 
         Estate(SettlementDetails details) {
             center = details.centerChunk();
+            structureStart = details.origin() == SettlementDetails.Origin.ARTIFICIAL ? center : details.start();
             drive = Math.floorMod(details.personalitySeed(), 101);
             due = details.foundedAtTick();
         }
 
         ChunkKey site(int i) {
             return offset(center, i % 3 - 1, i / 3 - 1);
+        }
+
+        boolean inSurvey(ChunkKey key) {
+            return center.dimensionId().equals(key.dimensionId())
+                && Math.abs((long) key.chunkX() - center.chunkX()) <= 1
+                && Math.abs((long) key.chunkZ() - center.chunkZ()) <= 1;
         }
     }
 
@@ -100,10 +110,22 @@ public final class Territories {
 
     private boolean claim(SettlementId id, Estate e, ChunkKey key) {
         if (!inside(key) || e.land.size() >= LIMIT || owners.containsKey(key)) return false;
-        if (e.land.isEmpty() ? !e.center.equals(key) : neighbors(key).stream().noneMatch(e.land::contains)) return false;
+        if (e.land.isEmpty() ? !e.inSurvey(key) : neighbors(key).stream().noneMatch(e.land::contains)) return false;
         owners.put(key, id);
         e.land.add(key);
         return true;
+    }
+
+    private boolean claimStart(SettlementId id, Estate e) {
+        if (claim(id, e, e.center)) return true;
+        for (int i : ALTERNATIVES) {
+            if (e.sites[i] == 0) continue;
+            var site = e.site(i);
+            if (!pendingCenters.containsKey(site) && claim(id, e, site)) return true;
+        }
+        // A known structure start is weaker evidence than a surveyed landmark.
+        return !e.structureStart.equals(e.center) && !pendingCenters.containsKey(e.structureStart)
+            && claim(id, e, e.structureStart);
     }
 
     /** Stop only between complete transactions. Missed intervals do not earn extra claims. */
@@ -132,7 +154,7 @@ public final class Territories {
     private void update(SettlementId id, Estate e, PopulationView population, PopulationView.Status status,
                         boolean expand, Function<ChunkKey, Optional<Evidence>> survey) {
         boolean initial = !e.initialized;
-        if (status != PopulationView.Status.DESTROYED && (initial || (expand && e.land.size() < LIMIT))) {
+        if (status != PopulationView.Status.DESTROYED && (e.land.isEmpty() || (expand && e.land.size() < LIMIT))) {
             for (int i = 0; i < SURVEY_SIZE; i++) {
                 var observed = survey.apply(e.site(i));
                 if (observed.isEmpty()) continue;
@@ -150,7 +172,7 @@ public final class Territories {
             return;
         }
         if (e.land.isEmpty()) {
-            if (!claim(id, e, e.center)) return;
+            if (!claimStart(id, e)) return;
             // Flood through observed sites only. Other pending centers have priority over landmarks.
             boolean added;
             do {
@@ -209,7 +231,7 @@ public final class Territories {
             var reached = new HashSet<ChunkKey>();
             for (var k : e.land) {
                 if (!row.getKey().equals(owners.get(k)) || !inside(k)) return false;
-                if (reached.isEmpty() ? !e.center.equals(k) : neighbors(k).stream().noneMatch(reached::contains)) return false;
+                if (reached.isEmpty() ? !e.inSurvey(k) : neighbors(k).stream().noneMatch(reached::contains)) return false;
                 reached.add(k);
                 count++;
             }

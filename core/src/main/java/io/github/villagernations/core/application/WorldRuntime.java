@@ -125,6 +125,11 @@ public final class WorldRuntime implements AutoCloseable {
 
     public boolean validTerritories() { return registry().territories().valid(); }
 
+    /** Operator diagnostics for a registered settlement with a known geographic center. */
+    public Territories.Saved territoryState(SettlementId id) {
+        return registry().territories().save(id);
+    }
+
     public int updateTerritories(long grace, int interval, boolean expand,
             Function<ChunkKey, Optional<Territories.Evidence>> survey, BooleanSupplier timeLeft) {
         int work = registry().territories().tick(tick(), grace, interval, expand,

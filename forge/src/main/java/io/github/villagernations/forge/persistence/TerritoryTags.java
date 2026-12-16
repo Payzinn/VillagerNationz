@@ -11,7 +11,7 @@ import net.minecraft.nbt.Tag;
 final class TerritoryTags {
     private TerritoryTags() {}
 
-    static CompoundTag encode(Territories.Saved saved) {
+    static CompoundTag encode(Territories.Saved saved, ChunkKey center) {
         var tag = new CompoundTag();
         tag.putLong("due", saved.due());
         tag.putBoolean("initialized", saved.initialized());
@@ -23,10 +23,11 @@ final class TerritoryTags {
             chunks[i++] = key.chunkZ();
         }
         tag.putIntArray("chunks", chunks);
+        if (!saved.land().isEmpty() && !saved.land().get(0).equals(center)) tag.putBoolean("alternateStart", true);
         return tag;
     }
 
-    static Territories.Saved decode(CompoundTag tag, String dimension) {
+    static Territories.Saved decode(CompoundTag tag, ChunkKey center) {
         if (!tag.contains("due", Tag.TAG_LONG) || !tag.contains("initialized", Tag.TAG_BYTE)
                 || (tag.getByte("initialized") & ~1) != 0 || !tag.contains("sites", Tag.TAG_INT_ARRAY)
                 || !tag.contains("chunks", Tag.TAG_INT_ARRAY)) throw new IllegalArgumentException("Invalid territory");
@@ -36,7 +37,13 @@ final class TerritoryTags {
             throw new IllegalArgumentException("Invalid territory size");
         }
         var keys = new ArrayList<ChunkKey>();
-        for (int i = 0; i < chunks.length; i += 2) keys.add(new ChunkKey(dimension, chunks[i], chunks[i + 1]));
+        for (int i = 0; i < chunks.length; i += 2) keys.add(new ChunkKey(center.dimensionId(), chunks[i], chunks[i + 1]));
+        // Unmarked schema 5 records must still begin at their geographic center.
+        boolean alternate = !keys.isEmpty() && !keys.get(0).equals(center);
+        if (alternate != tag.contains("alternateStart") || (alternate
+                && (!tag.contains("alternateStart", Tag.TAG_BYTE) || tag.getByte("alternateStart") != 1))) {
+            throw new IllegalArgumentException("Invalid territory start");
+        }
         return new Territories.Saved(tag.getLong("due"), tag.getBoolean("initialized"),
             Arrays.stream(sites).boxed().toList(), keys);
     }

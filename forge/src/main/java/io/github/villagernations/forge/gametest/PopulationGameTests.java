@@ -2,6 +2,7 @@ package io.github.villagernations.forge.gametest;
 
 import io.github.villagernations.api.model.*;
 import io.github.villagernations.core.application.WorldRuntime;
+import io.github.villagernations.core.domain.Territories;
 import io.github.villagernations.core.domain.VillageSite;
 import io.github.villagernations.forge.VillagerNationsMod;
 import io.github.villagernations.forge.discovery.TerritorySurvey;
@@ -387,6 +388,9 @@ public final class PopulationGameTests {
             "minecraft:village_plains", -8, 64, 8);
         SettlementId first;
         SettlementId late;
+        var resident = new UUID(2, 1);
+        NpcId npc;
+        var alternative = new ChunkKey("minecraft:overworld", -1, 1);
         CompoundTag saved;
         try (var runtime = new WorldRuntime(data, () -> clock[0], UUID::randomUUID)) {
             founders.forEach(v -> data.population().join(v, Optional.empty(), Optional.empty()).orElseThrow());
@@ -401,11 +405,15 @@ public final class PopulationGameTests {
             late = village.id();
             helper.assertTrue(village.details().orElseThrow().origin() == SettlementDetails.Origin.NATURAL
                 && village.details().orElseThrow().centerChunk().equals(center), "Wrong natural center");
-            data.population().join(new UUID(2, 1), Optional.empty(), Optional.of(late)).orElseThrow();
-            helper.assertTrue(runtime.updateTerritories(1, 200, true, k -> Optional.empty(), () -> true) == 1
-                && runtime.queries().territory(late).isEmpty() && runtime.validTerritories(), "Conflicting claim");
+            npc = data.population().join(resident, Optional.empty(), Optional.of(late)).orElseThrow().id();
+            helper.assertTrue(runtime.updateTerritories(1, 200, true, k -> k.equals(alternative)
+                ? Optional.of(new Territories.Evidence(0, true)) : Optional.empty(), () -> true) == 1
+                && runtime.queries().territory(late).equals(List.of(alternative)) && runtime.validTerritories(),
+                "Missing alternative start");
+            helper.assertTrue(runtime.queries().owner(center).orElseThrow().owner().equals(first), "Center taken");
             saved = data.save(new CompoundTag());
         }
+        helper.assertTrue(saved.getInt("schemaVersion") == 5, "Unexpected schema change");
         var reload = RegistryData.decode(saved);
         helper.assertTrue(reload.save(new CompoundTag()).equals(saved), "Territory save changed on reload");
         try (var runtime = new WorldRuntime(reload, () -> clock[0], UUID::randomUUID)) {
@@ -414,21 +422,28 @@ public final class PopulationGameTests {
                 && api.population(late).orElseThrow().total() == 1, "Late village lost or duplicated");
             helper.assertTrue(runtime.updateTerritories(1, 200, true, k -> Optional.empty(), () -> true) == 0,
                 "Repeated a completed cycle");
-            for (int i = 0; i < 100; i++) {
+            helper.assertTrue(api.territory(late).equals(List.of(alternative))
+                && api.settlement(late).orElseThrow().details().orElseThrow().centerChunk().equals(center),
+                "Territory start replaced the geographic center");
+            for (int i = 0; i < 3; i++) {
                 clock[0] += 200;
-                helper.assertTrue(runtime.updateTerritories(1, 200, true, k -> Optional.empty(), () -> true) == 2,
-                    "Missing scheduled retry");
-                helper.assertTrue(runtime.validTerritories() && api.territory(late).isEmpty()
+                helper.assertTrue(runtime.updateTerritories(1, 200, false, k -> Optional.empty(), () -> true) == 2,
+                    "Missing scheduled check");
+                helper.assertTrue(runtime.validTerritories() && api.territory(late).equals(List.of(alternative))
                     && api.owner(center).orElseThrow().owner().equals(first), "Overlapping land");
             }
             founders.forEach(v -> reload.population().leave(v, NpcView.Presence.DECEASED, clock[0]));
-            // Either settlement may run first on the release tick.
-            for (int i = 0; i < 2; i++) {
-                clock[0] += 200;
-                runtime.updateTerritories(1, 200, true, k -> Optional.empty(), () -> true);
-            }
-            helper.assertTrue(runtime.validTerritories() && api.territory(first).isEmpty()
-                && api.owner(center).orElseThrow().owner().equals(late), "Free center never claimed");
+            clock[0] += 200;
+            runtime.updateTerritories(1, 200, false, k -> Optional.empty(), () -> true);
+            helper.assertTrue(api.territory(first).isEmpty() && api.owner(center).isEmpty(), "Automatic transfer");
+            clock[0] += 200;
+            runtime.updateTerritories(1, 200, true, k -> Optional.of(
+                new Territories.Evidence(k.equals(alternative) ? 4 : 0, k.equals(center))), () -> true);
+            helper.assertTrue(runtime.validTerritories() && api.territory(late).equals(List.of(alternative, center))
+                && api.owner(center).orElseThrow().owner().equals(late), "Connected expansion missed center");
+            var row = api.representation(resident).orElseThrow();
+            helper.assertTrue(row.id().equals(npc) && row.settlement().orElseThrow().equals(late),
+                "Expansion changed resident identity or membership");
         }
         helper.succeed();
     }

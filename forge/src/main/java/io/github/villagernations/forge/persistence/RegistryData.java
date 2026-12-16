@@ -77,7 +77,7 @@ public final class RegistryData extends SavedData implements WorldRepository {
             } else {
                 var details = details(entry.getCompound("details"), version);
                 views.add(new SettlementView(id, name, Optional.of(details)));
-                if (version >= 5) land.put(id, TerritoryTags.decode(entry.getCompound("territory"), details.start().dimensionId()));
+                if (version >= 5) land.put(id, TerritoryTags.decode(entry.getCompound("territory"), details.centerChunk()));
             }
         }
         var result = new RegistryData();
@@ -185,7 +185,7 @@ public final class RegistryData extends SavedData implements WorldRepository {
             entry.putString("name", view.name());
             view.details().ifPresentOrElse(d -> {
                 entry.put("details", encode(d));
-                entry.put("territory", TerritoryTags.encode(state.territories().save(view.id())));
+                entry.put("territory", TerritoryTags.encode(state.territories().save(view.id()), d.centerChunk()));
             },
                 () -> entry.putBoolean("legacy", true));
             var census = population().census(view.id());

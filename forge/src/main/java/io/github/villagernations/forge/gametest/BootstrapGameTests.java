@@ -229,6 +229,13 @@ public final class BootstrapGameTests {
                 && source.getChunkNow(key.chunkX(), key.chunkZ()) == null, "Terrain access during simulation");
         }
         var tag = saved.getList("settlements", Tag.TAG_COMPOUND).getCompound(0).getCompound("territory");
+        helper.assertTrue(!tag.contains("alternateStart"), "Changed original schema 5 layout");
+        tag.putIntArray("chunks", new int[]{key.chunkX() + 1, key.chunkZ()});
+        reject(helper, saved);
+        tag.putBoolean("alternateStart", true);
+        tag.putIntArray("chunks", new int[]{key.chunkX() + 2, key.chunkZ()});
+        reject(helper, saved);
+        tag.remove("alternateStart");
         tag.putIntArray("chunks", new int[]{key.chunkX(), key.chunkZ(), key.chunkX(), key.chunkZ()});
         reject(helper, saved);
         tag.remove("due");

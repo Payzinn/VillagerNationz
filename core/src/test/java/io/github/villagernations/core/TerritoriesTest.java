@@ -61,6 +61,108 @@ class TerritoriesTest {
         assertTrue(t.valid());
     }
 
+    private static SettlementView centered(int id, ChunkKey start) {
+        return new SettlementView(new SettlementId(new UUID(0, id)), "Site" + id,
+            Optional.of(new SettlementDetails(start, "test:site", 8, 64, 8, 0, 0, id)));
+    }
+
+    private static Function<ChunkKey, Optional<Territories.Evidence>> signs(ChunkKey... keys) {
+        var known = Set.of(keys);
+        return k -> Optional.of(new Territories.Evidence(0, known.contains(k)));
+    }
+
+    @Test void alternativeRanksEvidenceThenDistanceThenCoordinatesAndGrowsFromFirstClaim() {
+        var center = key(0, 0);
+        var first = village(1, center);
+        var late = centered(2, key(1, 0));
+        var rows = world(List.of(late, first));
+        var t = new SettlementRegistry(rows).territories();
+        assertEquals(1, t.tick(0, 0, 200, true, id -> PARTIAL, ABSENT, () -> false));
+        var west = key(-1, 0);
+        var north = key(0, -1);
+        var diagonal = key(-1, -1);
+        t.tick(1, 0, 200, true, id -> UNLOADED, signs(north, west, diagonal), () -> true);
+        assertEquals(List.of(west, diagonal, north), t.land(late.id()));
+        assertEquals(List.of(center), t.land(first.id()));
+        for (int i = 1; i <= 5; i++) {
+            t.tick(1 + 200L * i, 0, 200, true, id -> id.equals(first.id()) ? PARTIAL : UNLOADED,
+                signs(), () -> true);
+            assertEquals(3 + i, t.land(late.id()).size());
+            assertTrue(t.valid());
+        }
+        var restored = new SettlementRegistry(rows, Map.of(first.id(), t.save(first.id()),
+            late.id(), t.save(late.id()))).territories();
+        assertEquals(t.land(late.id()), restored.land(late.id()));
+        assertTrue(restored.valid());
+        assertEquals(first.id(), restored.owner(center).orElseThrow().owner());
+    }
+
+    @Test void structureStartIsFallbackOnlyWithinSurveyAndAfterLandmarks() {
+        var a = village(1, key(0, 0));
+        var b = centered(2, key(1, 0));
+        var rows = world(List.of(a, b));
+        var t = new SettlementRegistry(rows).territories();
+        run(t, 0, PARTIAL);
+        assertEquals(List.of(key(1, 0)), t.land(b.id()));
+        var other = new SettlementRegistry(rows).territories();
+        other.tick(0, 0, 200, false, id -> PARTIAL, ABSENT, () -> false);
+        other.tick(1, 0, 200, false, id -> PARTIAL, signs(key(-1, -1)), () -> true);
+        assertEquals(List.of(key(-1, -1)), other.land(b.id()));
+    }
+
+    @Test void competingAlternativesRespectPendingCentersAndStableOrder() {
+        var owner = village(1, key(0, 0));
+        var a = centered(2, key(-3, 0));
+        var b = centered(3, key(3, 0));
+        var reserved = village(4, key(-1, 0));
+        var target = key(1, 0);
+        for (var order : List.of(List.of(owner, a, b, reserved), List.of(reserved, b, a, owner))) {
+            var t = new SettlementRegistry(world(order)).territories();
+            t.tick(0, 0, 200, true, id -> PARTIAL, ABSENT, () -> false);
+            t.tick(1, 0, 200, true, id -> PARTIAL, signs(target, key(-1, 0)), () -> true);
+            assertEquals(List.of(target), t.land(a.id()));
+            assertEquals(List.of(key(-1, 0)), t.land(reserved.id()));
+            assertTrue(t.land(b.id()).isEmpty());
+            assertTrue(t.valid());
+        }
+    }
+
+    @Test void fullSurveyWaitsUntilScheduledRetryEvenWithGrowthDisabled() {
+        var rows = new ArrayList<SettlementView>();
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -1; z <= 1; z++) rows.add(village(rows.size() + 1, key(x, z)));
+        }
+        var late = centered(10, key(4, 0));
+        rows.add(late);
+        var t = new SettlementRegistry(world(rows)).territories();
+        var freeLater = key(-1, -1);
+        var former = rows.get(0).id();
+        assertEquals(8, t.tick(0, 0, 200, false, id -> PARTIAL, ABSENT, () -> true));
+        assertEquals(2, t.tick(1, 0, 200, false, id -> PARTIAL, signs(freeLater), () -> true));
+        assertTrue(t.land(late.id()).isEmpty());
+        assertEquals(0, t.tick(199, 0, 200, false, id -> PARTIAL, k -> fail("Early survey"), () -> true));
+        var dead = new PopulationView(0, 0, 0, 0, OptionalLong.of(2), true);
+        t.tick(200, 0, 200, false, id -> id.equals(former) ? dead : PARTIAL, ABSENT, () -> true);
+        assertTrue(t.owner(freeLater).isEmpty());
+        t.tick(201, 0, 200, false, id -> PARTIAL, ABSENT, () -> true);
+        assertEquals(List.of(freeLater), t.land(late.id()));
+        assertTrue(t.valid());
+    }
+
+    @Test void waitingVillageResurveysButDoesNotClaimUnrelatedOrRemoteLand() {
+        var a = village(1, key(0, 0));
+        var b = centered(2, key(2, 0));
+        var t = new SettlementRegistry(world(List.of(a, b))).territories();
+        t.tick(0, 0, 200, false, id -> PARTIAL, signs(key(2, 0)), () -> true);
+        assertTrue(t.land(b.id()).isEmpty());
+        t = new SettlementRegistry(world(List.of(a, b)), Map.of(
+            a.id(), t.save(a.id()), b.id(), t.save(b.id()))).territories();
+        assertEquals(200, t.save(b.id()).due());
+        t.tick(200, 0, 200, false, id -> PARTIAL, signs(key(1, 1)), () -> true);
+        assertEquals(List.of(key(1, 1)), t.land(b.id()));
+        assertTrue(t.valid());
+    }
+
     @Test void noCatchUpAndHardCap() {
         var v = village(1, key(0, 0));
         var t = new SettlementRegistry(world(List.of(v))).territories();
@@ -89,6 +191,8 @@ class TerritoriesTest {
         var b = village(2, key(1, 0));
         var rows = world(List.of(a, b));
         var sites = Collections.nCopies(9, 0);
+        assertThrows(IllegalArgumentException.class, () -> new SettlementRegistry(rows, Map.of(
+            a.id(), new Territories.Saved(10, true, sites, List.of(key(2, 0))))));
         assertThrows(IllegalArgumentException.class, () -> new SettlementRegistry(rows, Map.of(
             a.id(), new Territories.Saved(10, true, sites, List.of(key(0, 0), key(1, 1))))));
         assertThrows(IllegalArgumentException.class, () -> new SettlementRegistry(rows, Map.of(
