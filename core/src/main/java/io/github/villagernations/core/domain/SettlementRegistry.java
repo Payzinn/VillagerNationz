@@ -34,13 +34,21 @@ public final class SettlementRegistry {
     private final Set<String> names = new HashSet<>();
     private final Map<String, Integer> suffixes = new HashMap<>();
 
+    private final Territories territories = new Territories();
+
+    public Territories territories() { return territories; }
+
     public SettlementRegistry(WorldSnapshot snapshot) {
-        world = snapshot.worldId();
-        created = snapshot.createdAtTick();
-        snapshot.settlements().forEach(this::insert);
+        this(snapshot, Map.of());
     }
 
-    private void insert(SettlementView view) {
+    public SettlementRegistry(WorldSnapshot snapshot, Map<SettlementId, Territories.Saved> saved) {
+        world = snapshot.worldId();
+        created = snapshot.createdAtTick();
+        for (var view : snapshot.settlements()) insert(view, saved.get(view.id()));
+    }
+
+    private void insert(SettlementView view, Territories.Saved saved) {
         if (byId.containsKey(view.id()) || (view.details().isPresent() && names.contains(view.name()))) {
             throw new IllegalArgumentException("Duplicate settlement");
         }
@@ -48,6 +56,7 @@ public final class SettlementRegistry {
             if (origins.putIfAbsent(new Origin(d.start(), d.structure()), view.id()) != null) {
                 throw new IllegalArgumentException("Duplicate origin");
             }
+            territories.register(view.id(), d, saved);
             centers.computeIfAbsent(d.centerChunk(), key -> new ArrayList<>()).add(view);
             palette.computeIfAbsent(Region.of(d), key -> new HashSet<>()).add(d.rgb());
         });
@@ -100,7 +109,7 @@ public final class SettlementRegistry {
         var details = new SettlementDetails(start, site.structure(), site.x(), site.y(), site.z(),
             color(site, seed), tick, seed, kind);
         var view = new SettlementView(new SettlementId(uuid), uniqueName(seed), Optional.of(details));
-        insert(view);
+        insert(view, null);
         return Optional.of(view);
     }
 

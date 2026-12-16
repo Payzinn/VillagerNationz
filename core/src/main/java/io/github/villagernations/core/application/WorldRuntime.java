@@ -7,6 +7,9 @@ import io.github.villagernations.core.domain.SettlementRegistry;
 import io.github.villagernations.core.domain.VillageSite;
 import io.github.villagernations.core.domain.Population;
 import io.github.villagernations.core.domain.Founding;
+import io.github.villagernations.core.domain.Territories;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Consumer;
 import io.github.villagernations.core.domain.DomainError;
 import io.github.villagernations.core.port.WorldRepository;
@@ -23,6 +26,8 @@ import java.util.random.RandomGenerator;
 public final class WorldRuntime implements AutoCloseable {
     private final Thread owner = Thread.currentThread();
     private final VillagerNationsApi queries = new VillagerNationsApi() {
+        public Optional<TerritoryView> owner(ChunkKey key) { return registry().territories().owner(key); }
+        public List<ChunkKey> territory(SettlementId id) { return registry().territories().land(id); }
         public Optional<NpcView> npc(NpcId id) { return populationStore().find(id); }
         public Optional<NpcView> representation(UUID id) { return populationStore().entity(id); }
         public List<NpcId> members(SettlementId id) { return populationStore().members(id); }
@@ -116,6 +121,16 @@ public final class WorldRuntime implements AutoCloseable {
         var added = registry().register(site, gameTime.getAsLong(), kind);
         added.ifPresent(this::announce);
         return added;
+    }
+
+    public boolean validTerritories() { return registry().territories().valid(); }
+
+    public int updateTerritories(long grace, int interval, boolean expand,
+            Function<ChunkKey, Optional<Territories.Evidence>> survey, BooleanSupplier timeLeft) {
+        int work = registry().territories().tick(tick(), grace, interval, expand,
+            populationStore()::census, survey, timeLeft);
+        if (work > 0) repository.markChanged();
+        return work;
     }
 
     public int settlementCount() {
