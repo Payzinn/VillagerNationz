@@ -18,7 +18,11 @@
 
 Мод ждёт загрузки чанка, в котором начинается структура деревни. Команда `/vn settlement create` повторяет проверку только для текущего чанка. Она не загружает соседние чанки, не строит дома и не создаёт дубликаты. Колокол сам по себе не даёт оснований для ручной регистрации.
 
-### Земли в тестовой сборке
+### Репутация в тестовой сборке
+
+Оператор может проверить очки и статус командой `/vn reputation <UUID игрока> <UUID поселения>`. Игрок может быть вне сети. Команда не меняет данные.
+
+### Земли
 
 - `/vn territory info` показывает владельца чанка под вами, его UUID и размер территории в текущем измерении. Свободный участок отмечается отдельно.
 - `/vn territory debug` дополнительно показывает, где проходит граница с каждым из четырёх соседних чанков.
@@ -47,7 +51,11 @@ The command also shows settlement status and resident counts. The total includes
 
 The mod waits for the chunk where the village structure starts. Run `/vn settlement create` to check your current chunk again. It won't load nearby chunks, build houses, or create duplicate entries. A bell alone doesn't qualify a site for manual registration.
 
-### Land in the test build
+### Reputation in the test build
+
+Operators can use `/vn reputation <playerUUID> <settlementUUID>` to check points and status even for offline players. The command is read-only.
+
+### Land
 
 - `/vn territory info` shows who owns the chunk you're standing in, the settlement ID and its size in this dimension. Free land is marked as unclaimed.
 - `/vn territory debug` also tells you which of the four adjacent chunks lie across a border.

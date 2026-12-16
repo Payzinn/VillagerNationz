@@ -28,7 +28,27 @@ Forge создаёт файлы конфигурации при первом з�
 
 Срок освобождения действует только при учёте с основания. При неполной переписи исчезновение известных жителей не освобождает землю.
 
-### Территории в тестовой сборке
+### Репутация в тестовой сборке
+
+Параметры находятся в `serverconfig/villagernations-server.toml`. Строка `reputationThresholds = "-75,-40,-10,11,51,81"` задаёт нижние границы шести статусов после первого. Укажите шесть возрастающих целых от −99 до 100. Ноль должен оставаться нейтральным.
+
+| Очки по умолчанию | Статус | Торговля |
+|---|---|---|
+| −100…−76 | Заклятый враг | Закрыта |
+| −75…−41 | Враждебность | Закрыта |
+| −40…−11 | Недоверие | До +25% |
+| −10…10 | Нейтралитет | Обычная цена |
+| 11…50 | Дружелюбие | До −10% |
+| 51…80 | Доверие | До −20% |
+| 81…100 | Уважение | До −30% |
+
+При открытии меню меняется количество первого предмета оплаты после расчётов Minecraft, включая спрос, слухи и эффект героя. Дробная часть поправки отбрасывается. Цена остаётся в пределах от одного предмета до полной стопки. Для обновления цены откройте меню заново.
+
+За урон жителю начисляется −5, за смертельный удар только −25. Считается родное поселение жителя. За обмен даётся +1, за изумруд +1, за изумрудный блок до +5 в пределах остатка лимита. Если прибавка невозможна, подарок остаётся у игрока.
+
+За каждые 24 000 тиков мира для каждой пары игрока и поселения действуют отдельные лимиты. `reputationTradesPerDay` ограничивает число обменов с наградой, `reputationGiftPointsPerDay` ограничивает очки за подарки. Оба значения по умолчанию равны 5, допустимо от 1 до 100. Один раз за период можно получить +20 за исцеление местного жителя и +25 за победу в набеге. Для награды нужно быть в игре, а при победе ещё и находиться в зоне набега среди его героев.
+
+### Территории
 
 В серверном файле `territoryExpansion` (по умолчанию `true`) включает расширение. При `false` начальное распределение и освобождение земли продолжаются. `territoryIntervalTicks` задаёт интервал проверки каждого поселения от 200 до 2 400 000 тиков, по умолчанию 24 000. Изменение действует при назначении следующего срока.
 
@@ -62,7 +82,27 @@ Two server settings control membership checks and the release delay.
 
 The release delay only applies to settlements tracked from founding. A partial census cannot trigger land release when all known residents die.
 
-### Territories in the test build
+### Reputation in the test build
+
+In `serverconfig/villagernations-server.toml`, `reputationThresholds = "-75,-40,-10,11,51,81"` sets the inclusive lower bounds of the six tiers above the first. Supply six increasing integers from −99 to 100. Zero must stay neutral.
+
+| Default points | Status | Trading |
+|---|---|---|
+| −100…−76 | Sworn enemy | Closed |
+| −75…−41 | Hostility | Closed |
+| −40…−11 | Distrust | Up to +25% |
+| −10…10 | Neutral | Normal |
+| 11…50 | Friendliness | Up to −10% |
+| 51…80 | Trust | Up to −20% |
+| 81…100 | Respect | Up to −30% |
+
+When the menu opens, the first payment amount changes after Minecraft applies demand, gossip and Hero of the Village. The adjustment rounds toward zero. The price stays between one item and a full stack. Reopen the menu to refresh prices.
+
+Hurting a villager costs 5 points with their home village. A fatal hit costs 25 points in total. Trades and emerald donations each earn 1 point. An emerald block earns up to 5 within the remaining allowance. If no gain is possible, you keep the gift.
+
+Every 24,000 world ticks, each player has a separate allowance in each settlement. `reputationTradesPerDay` limits rewarded trades and `reputationGiftPointsPerDay` caps donation points. Both default to 5 and accept 1 through 100. You can earn 20 points for curing a local villager and 25 for a raid victory once each per period. You must be online when rewarded. For raids, stay within the raid area and qualify as a hero.
+
+### Territories
 
 In the server file, `territoryExpansion` defaults to `true`. Turning it off preserves initial allocation and land release. `territoryIntervalTicks` sets the interval between checks for each settlement. It accepts 200 to 2,400,000 ticks and defaults to 24,000. Changes take effect when the next check is scheduled.
 

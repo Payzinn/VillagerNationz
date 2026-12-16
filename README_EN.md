@@ -4,7 +4,7 @@
 
 **Villager Nations** is a Minecraft Java Edition mod about villages growing into independent communities. Imagine trading with one village, falling out with another, then finding out the two have formed an alliance.
 
-**The mod is in development.** The main build already gives villages persistent names and colors. Alliances and reputation are planned. Villager Nations doesn't change trade prices yet.
+**The mod is in development.** Villages in the main build have names, colors and borders. In the [test build](docs/INSTALLATION.md#choosing-a-build), villagers also remember how you treat them.
 
 ## What you can try today
 
@@ -18,17 +18,22 @@ Move a villager across the world and they still belong to their home village. Wh
 
 You can also start a settlement away from existing villages. You'll need a bell, three villagers who don't already belong to a settlement, and three available beds. Keep the area loaded and the conditions in place for three consecutive in-game days. See [founding a settlement](docs/CONFIGURATION.md#founding-a-settlement).
 
-## Territories in the test build
+## Territories
 
-In the [territory build](docs/INSTALLATION.md#choosing-a-build), villages have borders. When a settlement needs more room, it can claim a neighboring chunk if the land is free. Villages keep their land even when no players are nearby.
+Villages have borders. When a settlement needs more room, it can claim a neighboring chunk if the land is free. Villages keep their land even when no players are nearby.
 
 If another settlement owns the center chunk, the village can start on suitable nearby land. The center stays in place and the existing owner keeps its land. If no site is available, the village tries again on schedule.
 
 You can still build, mine and travel as usual. A change of borders never changes a villager's home settlement. Operators can stand on a plot and run `/vn territory info` to find out who owns it.
 
+## Reputation in the test build
+
+You and a friend can get different prices from the same villager. Each village starts out neutral toward you. Trade, cure zombie villagers and help defeat raids to earn discounts.
+
+Harming villagers drives up prices and can make a village refuse to trade. Waiting won't repair your reputation. To make amends, hold an emerald or an emerald block in your main hand, sneak and right-click an adult villager. Donations earn only a few points per day.
+
 ## What's planned
 
-- **Reputation and trade.** How you treat a village's residents will affect prices and whether they'll trade with you. Friends playing on the same server can earn different reputations in the same village.
 - **Residents and defense.** Village colors will help you recognize residents and guards. Guards and iron golems will defend their home settlement.
 - **Alliances and nations.** Villages with distinct personalities will negotiate, clash, or join together to form nations with capitals. Your actions will influence those relationships.
 - **Maps and history.** As you explore, your map will reveal settlements and their borders. A record of events will tell you when alliances formed or villages disappeared.

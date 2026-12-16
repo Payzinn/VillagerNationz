@@ -34,6 +34,8 @@
 
 Чтобы проверить собранный JAR вне среды разработки, создайте отдельный профиль Forge с Guard Villagers. Используйте копию мира. Сравните идентификаторы из [списка поселений](COMMANDS.md) до и после перезапуска. В сборке с территориями проверьте `/vn territory validate` и сравните `/vn territory info` в одном и том же чанке до и после перезапуска между циклами расширения. При занятом центре сравните стартовый чанк из `/vn settlement info <uuid>` и владельца центра до и после перезапуска.
 
+Для проверки репутации подключите два клиента с разными UUID и языками RU и EN. Запишите цены до и после пожертвований первого игрока, сравните расход предметов и цену у того же торговца для второго игрока. Повторите после переподключения и перезапуска. Проверьте отказ при −41, примирение подарком до −40 и сообщение о лимите. Сверьте очки через `/vn reputation`. GameTest проверяет серверное меню и кодирование предложений с тестовыми игроками. Отображение и сетевое переподключение требуют клиентов.
+
 ## English
 
 [Villager Nations](../README_EN.md) · [Русский](#русский)
@@ -67,3 +69,5 @@ The `api` module defines add-on contracts, `core` handles game rules, and `forge
 - GameTest uses `forge/run/gametest`. Keep only test worlds in this directory.
 
 To check the packaged JAR outside the development environment, create a separate Forge profile with Guard Villagers. Use a copy of a world and compare the IDs in the [settlement list](COMMANDS.md#english) before and after a restart. In the territory build, run `/vn territory validate` and compare `/vn territory info` in the same chunk before and after restarting between expansion cycles. For an occupied center, compare the starting chunk from `/vn settlement info <uuid>` and the owner of the center across the restart.
+
+For reputation, connect two clients with distinct UUIDs using Russian and English. Record prices before and after the first player's donations. Compare payment and the second player's price at the same merchant. Repeat after reconnecting and restarting. Check refusal at −41, reconciliation via a gift to −40 and the gift limit message. Verify points with `/vn reputation`. GameTest exercises server menus and offer encoding with test players. Rendering and network reconnection require clients.
