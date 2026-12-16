@@ -117,7 +117,10 @@ public final class ReputationEvents {
                 p.displayClientMessage(Component.translatable("message.villagernations.donated",
                     result.after() - result.before(), result.after()), true);
             } else {
-                p.displayClientMessage(Component.translatable("message.villagernations.donation_limit"), true);
+                var message = cause == Cause.EMERALD_BLOCK
+                    ? "message.villagernations.donation_block_declined"
+                    : "message.villagernations.donation_limit";
+                p.displayClientMessage(Component.translatable(message), true);
             }
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);

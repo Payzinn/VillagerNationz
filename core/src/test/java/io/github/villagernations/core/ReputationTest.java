@@ -78,7 +78,8 @@ class ReputationTest {
         assertTrue(ledger.apply(event, 1, RULES, "A").isEmpty());
         for (int i = 0; i < 10; i++) apply(1, Cause.TRADE);
         assertEquals(6, apply(1, Cause.EMERALD));
-        assertEquals(10, apply(1, Cause.EMERALD_BLOCK));
+        assertEquals(6, apply(1, Cause.EMERALD_BLOCK));
+        for (int i = 7; i <= 10; i++) assertEquals(i, apply(1, Cause.EMERALD));
         assertEquals(30, apply(1, Cause.CURE));
         assertEquals(55, apply(1, Cause.RAID));
         var restored = new Reputation();
@@ -88,6 +89,31 @@ class ReputationTest {
         }
         assertTrue(restored.apply(event, Reputation.DAY, RULES, "A").isEmpty());
         assertEquals(56, apply(Reputation.DAY, Cause.TRADE));
+    }
+
+    @Test void blockRequiresRoomForAllFivePoints() {
+        for (int room = 0; room <= 5; room++) {
+            var book = new Reputation();
+            var initial = new Entry(100 - room, 1, 0, 0, false, false, Set.of(new UUID(1, 1)));
+            book.restore(1, Map.of(A, initial));
+            var block = new Action(new UUID(2, 1), 2, A, Cause.EMERALD_BLOCK);
+            assertEquals(room == 5, book.apply(block, 2, RULES, "A").isPresent());
+            if (room < 5) {
+                assertEquals(1, book.sequence());
+                assertEquals(initial, book.snapshot().get(A));
+                var gem = new Action(new UUID(2, 2), 2, A, Cause.EMERALD);
+                assertEquals(room > 0, book.apply(gem, 2, RULES, "A").isPresent());
+            }
+        }
+    }
+
+    @Test void smallDailyLimitRejectsBlockWithoutCreatingEntry() {
+        var rules = new ReputationRules(RULES.thresholds(), 5, 1);
+        assertTrue(ledger.apply(new Action(UUID.randomUUID(), 1, A, Cause.EMERALD_BLOCK), 1, rules, "A").isEmpty());
+        assertTrue(ledger.snapshot().isEmpty());
+        assertEquals(0, ledger.sequence());
+        assertEquals(1, ledger.apply(new Action(UUID.randomUUID(), 1, A, Cause.EMERALD), 1, rules, "A")
+            .orElseThrow().after());
     }
 
     @Test void syntheticProfile() {

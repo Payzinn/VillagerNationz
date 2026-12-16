@@ -84,8 +84,7 @@ public final class Reputation {
                 if (!rules.status(before).tradingAllowed() || ++trades > rules.tradesPerDay()) return Optional.empty();
             }
             case EMERALD, EMERALD_BLOCK -> {
-                delta = Math.min(delta, rules.giftPointsPerDay() - gifts);
-                if (delta <= 0) return Optional.empty();
+                if (gifts + delta > rules.giftPointsPerDay() || before + delta > 100) return Optional.empty();
                 gifts += delta;
             }
             case CURE -> {

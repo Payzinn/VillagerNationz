@@ -156,6 +156,119 @@ public final class ReputationGameTests {
     }
 
     @GameTest(template = ROOM)
+    public static void sameTickDistinctVillagers(GameTestHelper h) {
+        var p = player(h, 6);
+        var data = new RegistryData();
+        var history = new ArrayList<Changed>();
+        var players = Map.of(p.getUUID(), p);
+        var source = p.damageSources().playerAttack(p);
+        Pair key;
+        Villager first, second;
+        try (var runtime = new WorldRuntime(data, () -> 20, UUID::randomUUID, ignored -> {},
+                () -> ReputationRules.DEFAULT, history::add)) {
+            var id = village(runtime);
+            key = new Pair(new PlayerId(p.getUUID()), id);
+            first = member(h, runtime, id, 1);
+            second = member(h, runtime, id, 2);
+            var events = new ReputationEvents(runtime, players::get);
+            var bridge = new Bridge(events);
+            MinecraftForge.EVENT_BUS.register(bridge);
+            try {
+                first.hurt(source, 1);
+                second.hurt(source, 1);
+                h.assertTrue(score(runtime, key) == -10 && history.size() == 2
+                    && !history.get(0).action().id().equals(history.get(1).action().id()),
+                    "Distinct villagers collapsed in the same tick");
+                events.hurt(new LivingDamageEvent(first, source, 1));
+                events.hurt(new LivingDamageEvent(second, source, 1));
+                h.assertTrue(score(runtime, key) == -10 && history.size() == 2, "Damage replay counted");
+            } finally {
+                MinecraftForge.EVENT_BUS.unregister(bridge);
+            }
+        }
+        var restored = RegistryData.decode(data.save(new CompoundTag()));
+        try (var runtime = new WorldRuntime(restored, () -> 20, UUID::randomUUID, ignored -> {},
+                () -> ReputationRules.DEFAULT, history::add)) {
+            var events = new ReputationEvents(runtime, players::get);
+            events.hurt(new LivingDamageEvent(second, source, 1));
+            events.hurt(new LivingDamageEvent(first, source, 1));
+            h.assertTrue(score(runtime, key) == -10 && history.size() == 2 && !restored.isDirty(),
+                "Damage replay after load counted");
+            var third = member(h, runtime, key.settlement(), 3);
+            events.hurt(new LivingDamageEvent(third, source, 1));
+            h.assertTrue(score(runtime, key) == -15 && history.size() == 3 && history.get(2).sequence() == 3,
+                "Fresh event after load lost");
+            third.discard();
+        } finally {
+            first.discard();
+            second.discard();
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = ROOM)
+    public static void wholeDonationsOnly(GameTestHelper h) {
+        var p = player(h, 7);
+        p.setShiftKeyDown(true);
+        var data = new RegistryData();
+        long[] clock = {1};
+        var history = new ArrayList<Changed>();
+        try (var runtime = new WorldRuntime(data, () -> clock[0], UUID::randomUUID, ignored -> {},
+                () -> ReputationRules.DEFAULT, history::add)) {
+            var id = village(runtime);
+            var key = new Pair(new PlayerId(p.getUUID()), id);
+            var v = member(h, runtime, id, 2);
+            var players = Map.of(p.getUUID(), p);
+            var bridge = new Bridge(new ReputationEvents(runtime, players::get));
+            MinecraftForge.EVENT_BUS.register(bridge);
+            try {
+                var hand = InteractionHand.MAIN_HAND;
+                var gems = new ItemStack(Items.EMERALD, 7);
+                var blocks = new ItemStack(Items.EMERALD_BLOCK, 20);
+                p.setItemInHand(hand, gems);
+                for (int i = 0; i < 4; i++) {
+                    p.interactOn(v, hand);
+                    clock[0]++;
+                }
+                data.setDirty(false);
+                p.setItemInHand(hand, blocks);
+                p.interactOn(v, hand);
+                h.assertTrue(blocks.getCount() == 20 && score(runtime, key) == 4 && !data.isDirty()
+                    && history.size() == 4, "Partial block at daily limit");
+                p.setItemInHand(hand, gems);
+                p.interactOn(v, hand);
+                clock[0]++;
+                p.interactOn(v, hand);
+                h.assertTrue(gems.getCount() == 2 && score(runtime, key) == 5, "Last daily point unavailable");
+                p.setItemInHand(hand, blocks);
+                for (int i = 1; i <= 18; i++) {
+                    clock[0] = i * Reputation.DAY;
+                    p.interactOn(v, hand);
+                }
+                h.assertTrue(blocks.getCount() == 2 && score(runtime, key) == 95, "Whole block payment mismatch");
+                clock[0] += Reputation.DAY;
+                for (int i = 0; i < 4; i++) {
+                    runtime.record(new Action(UUID.randomUUID(), clock[0], key, Cause.TRADE)).orElseThrow();
+                }
+                data.setDirty(false);
+                p.interactOn(v, hand);
+                h.assertTrue(blocks.getCount() == 2 && score(runtime, key) == 99 && !data.isDirty()
+                    && history.size() == 27, "Partial block near maximum");
+                p.setItemInHand(hand, gems);
+                p.interactOn(v, hand);
+                clock[0]++;
+                p.interactOn(v, hand);
+                h.assertTrue(gems.getCount() == 1 && score(runtime, key) == 100 && history.size() == 28,
+                    "Last reputation point or item cost incorrect");
+            } finally {
+                MinecraftForge.EVENT_BUS.unregister(bridge);
+                v.discard();
+            }
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = ROOM)
     public static void twoCustomers(GameTestHelper h) {
         var a = player(h, 1);
         var b = player(h, 2);

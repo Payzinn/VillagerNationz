@@ -44,7 +44,7 @@ Forge создаёт файлы конфигурации при первом з�
 
 При открытии меню меняется количество первого предмета оплаты после расчётов Minecraft, включая спрос, слухи и эффект героя. Дробная часть поправки отбрасывается. Цена остаётся в пределах от одного предмета до полной стопки. Для обновления цены откройте меню заново.
 
-За урон жителю начисляется −5, за смертельный удар только −25. Считается родное поселение жителя. За обмен даётся +1, за изумруд +1, за изумрудный блок до +5 в пределах остатка лимита. Если прибавка невозможна, подарок остаётся у игрока.
+За урон жителю начисляется −5, за смертельный удар только −25. Считается родное поселение жителя. Обмен и обычный изумруд дают по +1. Изумрудный блок даёт ровно +5. Если до дневного лимита или до максимума репутации осталось меньше пяти очков, блок остаётся у игрока. При остатке хотя бы одного очка по обоим ограничениям можно подарить обычный изумруд.
 
 За каждые 24 000 тиков мира для каждой пары игрока и поселения действуют отдельные лимиты. `reputationTradesPerDay` ограничивает число обменов с наградой, `reputationGiftPointsPerDay` ограничивает очки за подарки. Оба значения по умолчанию равны 5, допустимо от 1 до 100. Один раз за период можно получить +20 за исцеление местного жителя и +25 за победу в набеге. Для награды нужно быть в игре, а при победе ещё и находиться в зоне набега среди его героев.
 
@@ -98,7 +98,7 @@ In `serverconfig/villagernations-server.toml`, `reputationThresholds = "-75,-40,
 
 When the menu opens, the first payment amount changes after Minecraft applies demand, gossip and Hero of the Village. The adjustment rounds toward zero. The price stays between one item and a full stack. Reopen the menu to refresh prices.
 
-Hurting a villager costs 5 points with their home village. A fatal hit costs 25 points in total. Trades and emerald donations each earn 1 point. An emerald block earns up to 5 within the remaining allowance. If no gain is possible, you keep the gift.
+Hurting a villager costs 5 points with their home village. A fatal hit costs 25 points in total. A trade or an emerald donation earns 1 point. An emerald block earns exactly 5. You keep the block if either the daily allowance or the reputation cap leaves less than 5 points. You can still donate a single emerald if both limits allow at least 1 point.
 
 Every 24,000 world ticks, each player has a separate allowance in each settlement. `reputationTradesPerDay` limits rewarded trades and `reputationGiftPointsPerDay` caps donation points. Both default to 5 and accept 1 through 100. You can earn 20 points for curing a local villager and 25 for a raid victory once each per period. You must be online when rewarded. For raids, stay within the raid area and qualify as a hero.
 

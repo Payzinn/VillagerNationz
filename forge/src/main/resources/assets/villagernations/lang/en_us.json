@@ -1,6 +1,7 @@
 {
   "message.villagernations.donated": "Donation accepted. +%1$s reputation (total %2$s).",
   "message.villagernations.donation_limit": "Reputation or daily donation limit reached. You keep the item.",
+  "message.villagernations.donation_block_declined": "Daily or reputation limit prevents +5. You keep the block.",
   "message.villagernations.trade_denied": "Trading is blocked. Crouch and offer an emerald or emerald block to an adult villager.",
   "message.villagernations.reputation": "%1$s — %2$s points (%3$s)",
   "message.villagernations.sworn_enemy": "Sworn enemy",

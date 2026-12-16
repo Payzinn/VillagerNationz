@@ -1,6 +1,7 @@
 {
   "message.villagernations.donated": "Пожертвование принято. Репутация +%1$s (итого %2$s).",
   "message.villagernations.donation_limit": "Достигнут предел репутации или пожертвований на сегодня. Предмет остался у вас.",
+  "message.villagernations.donation_block_declined": "Лимит дня или максимум репутации не позволяет получить +5. Блок остался у вас.",
   "message.villagernations.trade_denied": "Торговля недоступна. Присядьте и предложите взрослому жителю изумруд или изумрудный блок.",
   "message.villagernations.reputation": "%1$s — %2$s очк. (%3$s)",
   "message.villagernations.sworn_enemy": "Заклятый враг",
