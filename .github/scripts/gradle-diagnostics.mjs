@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gameTestFailures } from './gametest-diagnostics.mjs';
 
 // Reconstruct messages from recognized fields. Never copy a log line, URL or exception message.
 const reasons = [
@@ -27,6 +28,13 @@ function summarize(text) {
   const messages = new Set();
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim().slice(0, 4096);
+    // Test failures have their own allowlist. Their payload is never repository metadata.
+    if (/\[minecraft\/(?:LogTestReporter|GameTestServer)\]:/.test(line)) {
+      if (/\[minecraft\/GameTestServer\]:\s+\d+ required tests failed/.test(line)) {
+        messages.add('gametest: Required tests failed');
+      }
+      continue;
+    }
     if (/^BUILD (FAILED|SUCCESSFUL)\b/.test(line)) messages.add(line.split(' ', 2).join(' '));
     const task = line.match(/^(?:> Task |Execution failed for task ')(:(?:(?:api|core|forge):)?[a-zA-Z0-9_-]{1,80})(?: FAILED\b|')/);
     if (task) messages.add('task=' + task[1]);
@@ -65,6 +73,9 @@ mkdirSync(out);
 const report = [];
 for (const phase of ['build', 'gametest']) {
   const file = join(temp, phase + '.log');
-  if (existsSync(file)) report.push(phase, ...summarize(readFileSync(file, 'utf8')));
+  if (!existsSync(file)) continue;
+  const text = readFileSync(file, 'utf8');
+  report.push(phase, ...summarize(text));
+  if (phase === 'gametest') report.push(...gameTestFailures(text));
 }
 writeFileSync(join(out, 'diagnostics.log'), report.join('\n') + '\n');

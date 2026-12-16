@@ -30,6 +30,8 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - uses: gradle/actions/wrapper-validation@v4
+      - name: Check GameTest diagnostic redaction
+        run: node .github/scripts/gametest-diagnostics.test.mjs
       - name: Build and test
         run: ./gradlew --no-daemon --console=plain --stacktrace clean build > "$RUNNER_TEMP/build.log" 2>&1
       - name: GameTest smoke test
