@@ -9,6 +9,7 @@ import java.util.Optional;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
+import io.github.villagernations.forge.discovery.TerritorySurvey;
 import io.github.villagernations.forge.discovery.VillageDiscovery;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -68,6 +69,7 @@ public final class VillagerNationsMod {
                 var server = event.getServer();
                 sessions.residents(server).ifPresent(r ->
                     r.tick(server.overworld(), settings.graceTicks(), settings.retryTicks()));
+                sessions.find(server).ifPresent(r -> TerritorySurvey.tick(server.overworld(), r, settings));
             }
         });
         bus.addListener((ServerStoppedEvent event) -> sessions.stop(event.getServer()));

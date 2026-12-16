@@ -11,6 +11,7 @@ import io.github.villagernations.core.domain.VillageSite;
 import io.github.villagernations.api.model.ChunkKey;
 import net.minecraft.nbt.Tag;
 import io.github.villagernations.forge.discovery.VillageDiscovery;
+import io.github.villagernations.forge.discovery.TerritorySurvey;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -46,7 +47,8 @@ public final class BootstrapGameTests {
         var before = api.snapshot();
         var dispatcher = server.getCommands().getDispatcher();
         var operator = server.createCommandSourceStack().withPermission(4);
-        for (String command : List.of("vn debug", "vn validate", "vn debug", "vn settlement list")) {
+        for (String command : List.of("vn debug", "vn validate", "vn debug", "vn settlement list",
+                "vn territory info", "vn territory validate", "vn territory debug")) {
             try {
                 helper.assertTrue(dispatcher.execute(command, operator) == 1, "Operator command failed");
             } catch (CommandSyntaxException failure) {
@@ -181,6 +183,56 @@ public final class BootstrapGameTests {
                     "Partial discovery duplicated or lost the start");
             }
         }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void territoryMigration(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var key = new ChunkKey(level.dimension().location().toString(), 600000, -600000);
+        var source = level.getChunkSource();
+        helper.assertTrue(source.getChunkNow(key.chunkX(), key.chunkZ()) == null, "Expected unloaded test site");
+        int before = source.getLoadedChunksCount();
+        var data = new RegistryData();
+        SettlementId id;
+        var entity = new UUID(72, 1);
+        try (var runtime = new WorldRuntime(data, () -> 100, UUID::randomUUID)) {
+            id = runtime.observe(new VillageSite(key, "minecraft:village_plains",
+                key.chunkX() * 16, 64, key.chunkZ() * 16)).orElseThrow().id();
+            for (int i = 1; i <= 8; i++) {
+                runtime.populationStore().join(new UUID(72, i), java.util.Optional.empty(), java.util.Optional.of(id));
+            }
+        }
+        var previous = data.save(new CompoundTag());
+        previous.putInt("schemaVersion", 4);
+        previous.getList("settlements", Tag.TAG_COMPOUND).getCompound(0).remove("territory");
+        var migrated = RegistryData.decode(previous);
+        helper.assertTrue(migrated.isDirty() && previous.getInt("schemaVersion") == 4, "Migration did not isolate input");
+        long[] time = {100};
+        try (var runtime = new WorldRuntime(migrated, () -> time[0], UUID::randomUUID)) {
+            runtime.updateTerritories(0, 200, true, k -> TerritorySurvey.read(level, k), () -> true);
+            helper.assertTrue(runtime.queries().territory(id).equals(List.of(key)), "Missing initial territory");
+        }
+        var saved = migrated.save(new CompoundTag());
+        var reopened = RegistryData.decode(saved);
+        try (var runtime = new WorldRuntime(reopened, () -> time[0], UUID::randomUUID)) {
+            var api = runtime.queries();
+            helper.assertTrue(api.owner(key).orElseThrow().owner().equals(id), "Missing restored owner");
+            helper.assertTrue(runtime.updateTerritories(0, 200, true, k -> TerritorySurvey.read(level, k),
+                () -> true) == 0 && !reopened.isDirty(), "Repeated completed cycle");
+            time[0] += 200;
+            runtime.updateTerritories(0, 200, true, k -> TerritorySurvey.read(level, k), () -> true);
+            helper.assertTrue(api.territory(id).size() == 2 && reopened.isDirty(), "Offline expansion lost");
+            helper.assertTrue(api.representation(entity).orElseThrow().settlement().orElseThrow().equals(id),
+                "Ownership change moved a resident");
+            helper.assertTrue(runtime.validTerritories() && source.getLoadedChunksCount() == before
+                && source.getChunkNow(key.chunkX(), key.chunkZ()) == null, "Terrain access during simulation");
+        }
+        var tag = saved.getList("settlements", Tag.TAG_COMPOUND).getCompound(0).getCompound("territory");
+        tag.putIntArray("chunks", new int[]{key.chunkX(), key.chunkZ(), key.chunkX(), key.chunkZ()});
+        reject(helper, saved);
+        tag.remove("due");
+        reject(helper, saved);
         helper.succeed();
     }
 

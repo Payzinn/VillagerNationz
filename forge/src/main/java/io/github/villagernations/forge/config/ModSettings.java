@@ -15,6 +15,9 @@ public final class ModSettings {
     private final ForgeConfigSpec.IntValue grace;
     private final ForgeConfigSpec.IntValue retry;
 
+    private final ForgeConfigSpec.IntValue territoryTicks;
+    private final ForgeConfigSpec.BooleanValue expansion;
+
     public ModSettings(ModLoadingContext context) {
         var local = new ForgeConfigSpec.Builder();
         logDiagnostics = local.translation("config.villagernations.log_diagnostics")
@@ -30,6 +33,9 @@ public final class ModSettings {
             .defineInRange("abandonmentGraceTicks", 24000, 0, 2400000);
         retry = world.translation("config.villagernations.retry_ticks")
             .defineInRange("membershipRetryTicks", 40, 1, 1200);
+        territoryTicks = world.translation("config.villagernations.territory_ticks")
+            .defineInRange("territoryIntervalTicks", 24000, 200, 2400000);
+        expansion = world.translation("config.villagernations.expansion").define("territoryExpansion", true);
         server = world.build();
         context.registerConfig(ModConfig.Type.SERVER, server);
     }
@@ -41,6 +47,8 @@ public final class ModSettings {
         }
     }
 
+    public int territoryTicks() { return territoryTicks.get(); }
+    public boolean expansion() { return expansion.get(); }
     public int graceTicks() { return grace.get(); }
     public int retryTicks() { return retry.get(); }
 

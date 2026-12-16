@@ -21,6 +21,7 @@ public final class Diagnostics {
         dispatcher.register(Commands.literal("vn")
             .requires(source -> settings.serverSettings().allowsDiagnostics(source::hasPermission))
             .then(SettlementCommands.tree(sessions, settings))
+            .then(TerritoryCommands.tree(sessions))
             .then(Commands.literal("debug").executes(context -> execute(context.getSource(), sessions, true)))
             .then(Commands.literal("validate").executes(context -> execute(context.getSource(), sessions, false))));
     }

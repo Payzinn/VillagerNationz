@@ -39,7 +39,7 @@ final class SettlementCommands {
                 run(c.getSource(), sessions, r -> create(c.getSource(), r))));
     }
 
-    private static int run(CommandSourceStack source, ServerSessions sessions, ToIntFunction<WorldRuntime> action) {
+    static int run(CommandSourceStack source, ServerSessions sessions, ToIntFunction<WorldRuntime> action) {
         return sessions.find(source.getServer()).map(action::applyAsInt)
             .orElseGet(() -> fail(source, "message.villagernations.unavailable"));
     }

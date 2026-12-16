@@ -23,7 +23,7 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /** Canonical overworld registry shared by all dimensions of one server. */
 public final class RegistryData extends SavedData implements WorldRepository {
-    public static final int SCHEMA_VERSION = 4;
+    public static final int SCHEMA_VERSION = 5;
     private static final String KEY = "villagernations";
     private SettlementRegistry state;
     private Population residents;
@@ -62,6 +62,7 @@ public final class RegistryData extends SavedData implements WorldRepository {
                 || (!entries.isEmpty() && entries.getElementType() != Tag.TAG_COMPOUND)) {
             throw new IllegalArgumentException("Invalid registry header");
         }
+        var land = new java.util.HashMap<SettlementId, io.github.villagernations.core.domain.Territories.Saved>();
         var views = new ArrayList<SettlementView>();
         for (int i = 0; i < entries.size(); i++) {
             var entry = entries.getCompound(i);
@@ -71,14 +72,16 @@ public final class RegistryData extends SavedData implements WorldRepository {
             var id = new SettlementId(entry.getUUID("id"));
             String name = entry.getString("name");
             if (version == 1 || (entry.contains("legacy", Tag.TAG_BYTE) && entry.getBoolean("legacy"))) {
-                if (entry.contains("details")) throw new IllegalArgumentException("Unexpected legacy details");
+                if (entry.contains("details") || entry.contains("territory")) throw new IllegalArgumentException("Unexpected legacy details");
                 views.add(new SettlementView(id, name));
             } else {
-                views.add(new SettlementView(id, name, Optional.of(details(entry.getCompound("details"), version))));
+                var details = details(entry.getCompound("details"), version);
+                views.add(new SettlementView(id, name, Optional.of(details)));
+                if (version >= 5) land.put(id, TerritoryTags.decode(entry.getCompound("territory"), details.start().dimensionId()));
             }
         }
         var result = new RegistryData();
-        result.state = new SettlementRegistry(new WorldSnapshot(tag.getUUID("worldId"), tag.getLong("createdAtTick"), views));
+        result.state = new SettlementRegistry(new WorldSnapshot(tag.getUUID("worldId"), tag.getLong("createdAtTick"), views), land);
         if (version < 3) {
             if (tag.contains("population")) throw new IllegalArgumentException("Unexpected population");
         } else {
@@ -180,7 +183,10 @@ public final class RegistryData extends SavedData implements WorldRepository {
             var entry = new CompoundTag();
             entry.putUUID("id", view.id().value());
             entry.putString("name", view.name());
-            view.details().ifPresentOrElse(d -> entry.put("details", encode(d)),
+            view.details().ifPresentOrElse(d -> {
+                entry.put("details", encode(d));
+                entry.put("territory", TerritoryTags.encode(state.territories().save(view.id())));
+            },
                 () -> entry.putBoolean("legacy", true));
             var census = population().census(view.id());
             if (census.trackedFromFounding()) entry.putBoolean("trackedFromFounding", true);

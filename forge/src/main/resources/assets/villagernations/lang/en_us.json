@@ -26,5 +26,16 @@
   "config.villagernations.grace_ticks": "Release delay in ticks",
   "config.villagernations.grace_ticks.tooltip": "Ticks after the last confirmed death until the site stops blocking new settlements (0–2400000).",
   "config.villagernations.retry_ticks": "Membership retry interval",
-  "config.villagernations.retry_ticks.tooltip": "Ticks between checking unassigned residents and locating bells (1–1200)."
+  "config.villagernations.retry_ticks.tooltip": "Ticks between checking unassigned residents and locating bells (1–1200).",
+  "message.villagernations.land_info": "%1$s, chunk %2$s, %3$s. %4$s",
+  "message.villagernations.land_free": "Unclaimed land",
+  "message.villagernations.land_owner": "%1$s (%2$s) owns %3$s chunks in total.",
+  "message.villagernations.land_border": "Crossing into chunk %1$s, %2$s crosses a border.",
+  "message.villagernations.land_same": "No border with chunk %1$s, %2$s.",
+  "message.villagernations.land_valid": "Ownership, connectivity and territory queue checks passed.",
+  "message.villagernations.land_invalid": "Territory integrity check failed.",
+  "config.villagernations.territory_ticks": "Territory update interval",
+  "config.villagernations.territory_ticks.tooltip": "Ticks between updates for each settlement (200–2400000).",
+  "config.villagernations.expansion": "Territory expansion",
+  "config.villagernations.expansion.tooltip": "Allow claims on adjacent free chunks after initial allocation."
 }

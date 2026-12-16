@@ -243,11 +243,19 @@ public final class PopulationGameTests {
                 helper.assertTrue(runtime.queries().members(village.id()).size() == 3, "Missing founders");
                 helper.assertTrue(village.details().orElseThrow().origin() == SettlementDetails.Origin.ARTIFICIAL,
                     "Invalid origin");
+                runtime.updateTerritories(1, 1, true,
+                    k -> io.github.villagernations.forge.discovery.TerritorySurvey.read(level, k), () -> true);
+                helper.assertTrue(!runtime.queries().territory(village.id()).isEmpty(), "Missing bell territory");
                 var restarted = RegistryData.decode(data.save(new CompoundTag()));
                 var pop = restarted.population();
                 helper.assertTrue(pop.census(village.id()).trackedFromFounding(), "Founding roster lost");
                 people.forEach(v -> pop.leave(v.getUUID(), NpcView.Presence.DECEASED, clock[0]));
-                var empty = RegistryData.decode(restarted.save(new CompoundTag())).population().census(village.id());
+                var after = RegistryData.decode(restarted.save(new CompoundTag()));
+                var empty = after.population().census(village.id());
+                try (var session = new WorldRuntime(after, () -> clock[0] + 1, UUID::randomUUID)) {
+                    session.updateTerritories(1, 1, true, k -> Optional.empty(), () -> true);
+                    helper.assertTrue(session.queries().territory(village.id()).isEmpty(), "Destroyed land retained");
+                }
                 helper.assertTrue(empty.status(clock[0], 1) == PopulationView.Status.ABANDONED
                     && empty.status(clock[0] + 1, 1) == PopulationView.Status.DESTROYED, "Release timer lost");
             } finally {
