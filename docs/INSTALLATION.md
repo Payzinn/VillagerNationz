@@ -20,7 +20,7 @@
 
 Остановите сервер или выйдите из мира. Сохраните копию всей папки мира вместе с данными сущностей. Проверьте новую версию на копии, особенно при смене генератора деревень.
 
-В `master` используется формат 4. Сборка с территориями обновляет данные до формата 5. Поселения с известным центром получают землю при первой проверке. Старые записи без координат сохраняются без территории. Перепись при переходе с форматов 1–3 остаётся неполной. Для возврата к предыдущей сборке восстановите исходную копию мира.
+В `master` используется формат 4. Сборка с территориями обновляет данные до формата 5. Поселения с известным центром могут ожидать свободного участка. Формат 5 читается без миграции. Ранние сборки формата 5 не читают территории с альтернативным стартом. Старые записи без координат сохраняются без территории. Перепись при переходе с форматов 1–3 остаётся неполной. Для возврата к предыдущей сборке восстановите исходную копию мира.
 
 Если реестр недоступен, проверьте версию сборки и `logs/latest.log`. Сохраните файл `data/villagernations.dat` в папке мира. Его удаление приведёт к потере записей.
 
@@ -44,6 +44,6 @@ The `master` branch includes population tracking and founding. Build `feat/e04-t
 
 Stop the server or leave the world. Back up the entire world folder, including entity data. Try the update on a copy first, especially if you're changing village generators.
 
-The territory build upgrades saves from format 4 on `master` to format 5. Settlements with known centers receive land on their first check. Older entries without coordinates keep their identity but receive no land. Censuses from formats 1–3 remain incomplete. To downgrade, restore the original world backup.
+The territory build upgrades saves from format 4 on `master` to format 5. Settlements with known centers may have to wait for land. Format 5 needs no migration. Earlier format 5 builds cannot read territories with alternative starts. Older entries without coordinates keep their identity but receive no land. Censuses from formats 1–3 remain incomplete. To downgrade, restore the original world backup.
 
 If the registry is unavailable, check your build and `logs/latest.log`. Keep `data/villagernations.dat` in the world folder. Deleting it would discard the records.

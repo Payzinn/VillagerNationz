@@ -36,7 +36,7 @@ final class VillageLookup {
 
 Используйте `npc(id)` для логического ID жителя, `representation(entityUuid)` для UUID текущей сущности, `members(settlementId)` для списка участников и `population(settlementId)` для счётчиков. При преобразовании UUID сущности может измениться. Для постоянных связей храните `NpcId`. `trackedFromFounding()` в `PopulationView` показывает, ведётся ли учёт с основания. При неполной переписи ноль известных жителей не доказывает гибель деревни.
 
-В [сборке с территориями](INSTALLATION.md#выбор-сборки) API 0.5 добавляет `owner(chunkKey)` и `territory(settlementId)`. Первый запрос возвращает `Optional<TerritoryView>`, второй — неизменяемый список `ChunkKey` в порядке присоединения. Пустой список возможен до первой проверки. Обе операции обходятся без загрузки чанков. Реализациям интерфейса нужны оба новых метода.
+В [сборке с территориями](INSTALLATION.md#выбор-сборки) API 0.5 добавляет `owner(chunkKey)` и `territory(settlementId)`. Первый запрос возвращает `Optional<TerritoryView>`, второй — неизменяемый список `ChunkKey` в порядке присоединения. Первый элемент — стартовый чанк территории, который может отличаться от `centerChunk()` и чанка генерации `start()`. До распределения земли, при ожидании участка или после освобождения список пуст. Обе операции обходятся без загрузки чанков. Реализациям интерфейса нужны оба новых метода.
 
 Изменение реестра через публичный API пока не поддерживается.
 
@@ -76,6 +76,6 @@ Snapshots are immutable and can outlive the server. Obtain a fresh API instance 
 
 Use `npc(id)` for a villager's logical ID, `representation(entityUuid)` for the current entity UUID, `members(settlementId)` for member IDs, and `population(settlementId)` for counts. Entity UUIDs can change during conversion. Store `NpcId` for lasting references. Check `PopulationView.trackedFromFounding()` for census coverage. Zero known residents in a partial census doesn't prove that a settlement is gone.
 
-The [territory build](INSTALLATION.md#choosing-a-build) adds two methods in API 0.5. Implement both if you provide your own implementation. `owner(chunkKey)` returns an `Optional<TerritoryView>`. `territory(settlementId)` returns an immutable list of `ChunkKey` values in acquisition order. It may be empty before the first check. Neither query loads chunks.
+The [territory build](INSTALLATION.md#choosing-a-build) adds two methods in API 0.5. Implement both if you provide your own implementation. `owner(chunkKey)` returns an `Optional<TerritoryView>`. `territory(settlementId)` returns an immutable list of `ChunkKey` values in acquisition order. The first entry is the territorial starting chunk. It may differ from both `centerChunk()` and the structure origin `start()`. The list is empty before allocation, while waiting for land or after release. Neither query loads chunks.
 
 The public API doesn't support registry changes yet.

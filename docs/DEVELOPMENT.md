@@ -32,7 +32,7 @@
 - Выделенный сервер использует `forge/run/server`. Прочитайте [Minecraft EULA](https://aka.ms/MinecraftEULA). При согласии укажите `eula=true` в созданном сервером `eula.txt`.
 - GameTest использует `forge/run/gametest`. Держите в этом каталоге только тестовые миры.
 
-Чтобы проверить собранный JAR вне среды разработки, создайте отдельный профиль Forge с Guard Villagers. Используйте копию мира. Сравните идентификаторы из [списка поселений](COMMANDS.md) до и после перезапуска. В сборке с территориями проверьте `/vn territory validate` и сравните `/vn territory info` в одном и том же чанке до и после перезапуска между циклами расширения.
+Чтобы проверить собранный JAR вне среды разработки, создайте отдельный профиль Forge с Guard Villagers. Используйте копию мира. Сравните идентификаторы из [списка поселений](COMMANDS.md) до и после перезапуска. В сборке с территориями проверьте `/vn territory validate` и сравните `/vn territory info` в одном и том же чанке до и после перезапуска между циклами расширения. При занятом центре сравните стартовый чанк из `/vn settlement info <uuid>` и владельца центра до и после перезапуска.
 
 ## English
 
@@ -66,4 +66,4 @@ The `api` module defines add-on contracts, `core` handles game rules, and `forge
 - The dedicated server uses `forge/run/server`. Read the [Minecraft EULA](https://aka.ms/MinecraftEULA). If you agree, set `eula=true` in the server-generated `eula.txt`.
 - GameTest uses `forge/run/gametest`. Keep only test worlds in this directory.
 
-To check the packaged JAR outside the development environment, create a separate Forge profile with Guard Villagers. Use a copy of a world and compare the IDs in the [settlement list](COMMANDS.md#english) before and after a restart. In the territory build, run `/vn territory validate` and compare `/vn territory info` in the same chunk before and after restarting between expansion cycles.
+To check the packaged JAR outside the development environment, create a separate Forge profile with Guard Villagers. Use a copy of a world and compare the IDs in the [settlement list](COMMANDS.md#english) before and after a restart. In the territory build, run `/vn territory validate` and compare `/vn territory info` in the same chunk before and after restarting between expansion cycles. For an occupied center, compare the starting chunk from `/vn settlement info <uuid>` and the owner of the center across the restart.

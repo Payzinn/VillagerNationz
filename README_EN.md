@@ -22,6 +22,8 @@ You can also start a settlement away from existing villages. You'll need a bell,
 
 In the [territory build](docs/INSTALLATION.md#choosing-a-build), villages have borders. When a settlement needs more room, it can claim a neighboring chunk if the land is free. Villages keep their land even when no players are nearby.
 
+If another settlement owns the center chunk, the village can start on suitable nearby land. The center stays in place and the existing owner keeps its land. If no site is available, the village tries again on schedule.
+
 You can still build, mine and travel as usual. A change of borders never changes a villager's home settlement. Operators can stand on a plot and run `/vn territory info` to find out who owns it.
 
 ## What's planned

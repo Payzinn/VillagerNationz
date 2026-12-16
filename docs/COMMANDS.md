@@ -10,7 +10,7 @@
 
 1. Посетите деревню и выполните `/vn settlement list`. На каждой странице до восьми записей. Если есть вторая страница, откройте её командой `/vn settlement list 2`.
 2. Скопируйте UUID рядом с названием. Это постоянный идентификатор поселения.
-3. Введите `/vn settlement info <uuid>`, заменив `<uuid>` идентификатором без угловых скобок. В ответе будут измерение, координаты центра, цвет RGB и игровой тик регистрации. У старых записей без координат доступны только имя и UUID.
+3. Введите `/vn settlement info <uuid>`, заменив `<uuid>` идентификатором без угловых скобок. В ответе будут измерение, координаты центра, цвет RGB и игровой тик регистрации. У старых записей без координат доступны только имя и UUID. В сборке с территориями команда также показывает стартовый чанк либо игровой тик первой или повторной проверки, если участок ещё не выделен.
 
 Команда также показывает состояние и численность поселения. Выгруженные жители и жители с неизвестным состоянием входят в общее число. Обращённые зомби-жители уже учтены в нём.
 
@@ -39,7 +39,7 @@ These commands are for operators. The default permission level is 2. Server owne
 
 1. Visit a village and run `/vn settlement list`. Each page holds up to eight entries. If there's a second page, use `/vn settlement list 2`.
 2. Copy the UUID next to the name. This is the settlement's permanent ID.
-3. Run `/vn settlement info <uuid>`, replacing `<uuid>` with the ID without angle brackets. The reply includes the dimension, center coordinates, RGB color, and game tick when the village was registered. Older entries without a location show only a name and ID.
+3. Run `/vn settlement info <uuid>`, replacing `<uuid>` with the ID without angle brackets. The reply includes the dimension, center coordinates, RGB color, and game tick when the village was registered. Older entries without a location show only a name and ID. In the territory build, this command also shows the starting chunk or the scheduled game tick for the first check or retry while waiting for land.
 
 The command also shows settlement status and resident counts. The total includes unloaded residents and those whose status is unknown. Converted zombie villagers are already included in that total.
 
