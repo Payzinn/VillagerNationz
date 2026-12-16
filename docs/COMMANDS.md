@@ -1,0 +1,59 @@
+# Команды · Commands
+
+[Villager Nations](../README.md) · [English](#english)
+
+## Русский
+
+Команды предназначены для операторов. По умолчанию нужен уровень прав 2. На сервере порог задаёт [diagnosticPermissionLevel](CONFIGURATION.md). В чате начните команду с `/`, в консоли сервера опустите его.
+
+### Как посмотреть данные деревни
+
+1. Посетите деревню и выполните `/vn settlement list`. На каждой странице до восьми записей. Если есть вторая страница, откройте её командой `/vn settlement list 2`.
+2. Скопируйте UUID рядом с названием. Это постоянный идентификатор поселения.
+3. Введите `/vn settlement info <uuid>`, заменив `<uuid>` идентификатором без угловых скобок. В ответе будут измерение, координаты центра, цвет RGB и игровой тик регистрации. У старых записей без координат доступны только имя и UUID.
+
+Команда также показывает состояние и численность поселения. Выгруженные жители и жители с неизвестным состоянием входят в общее число. Обращённые зомби-жители уже учтены в нём.
+
+### Если деревни нет в списке
+
+Мод ждёт загрузки чанка, в котором начинается структура деревни. Команда `/vn settlement create` повторяет проверку только для текущего чанка. Она не загружает соседние чанки, не строит дома и не создаёт дубликаты. Колокол сам по себе не даёт оснований для ручной регистрации.
+
+### Земли в тестовой сборке
+
+- `/vn territory info` показывает владельца чанка под вами, его UUID и размер территории в текущем измерении. Свободный участок отмечается отдельно.
+- `/vn territory debug` дополнительно показывает, где проходит граница с каждым из четырёх соседних чанков.
+- `/vn territory validate` проверяет владение, связность и очередь без изменения мира.
+
+### Диагностика
+
+- `/vn validate` проверяет реестр на повторяющиеся идентификаторы поселений и сообщает версию формата сохранения. Данные не меняются.
+- `/vn debug` включает запись результата проверки в серверный журнал на уровне DEBUG. Выполните `/vn validate`, затем повторите `/vn debug` для отключения. При остановке сервера этот режим сбрасывается.
+
+## English
+
+[Villager Nations](../README_EN.md) · [Русский](#русский)
+
+These commands are for operators. The default permission level is 2. Server owners can change [diagnosticPermissionLevel](CONFIGURATION.md#english). Use the leading `/` in chat and omit it in the server console.
+
+### Looking up a village
+
+1. Visit a village and run `/vn settlement list`. Each page holds up to eight entries. If there's a second page, use `/vn settlement list 2`.
+2. Copy the UUID next to the name. This is the settlement's permanent ID.
+3. Run `/vn settlement info <uuid>`, replacing `<uuid>` with the ID without angle brackets. The reply includes the dimension, center coordinates, RGB color, and game tick when the village was registered. Older entries without a location show only a name and ID.
+
+The command also shows settlement status and resident counts. The total includes unloaded residents and those whose status is unknown. Converted zombie villagers are already included in that total.
+
+### When a village is missing
+
+The mod waits for the chunk where the village structure starts. Run `/vn settlement create` to check your current chunk again. It won't load nearby chunks, build houses, or create duplicate entries. A bell alone doesn't qualify a site for manual registration.
+
+### Land in the test build
+
+- `/vn territory info` shows who owns the chunk you're standing in, the settlement ID and its size in this dimension. Free land is marked as unclaimed.
+- `/vn territory debug` also tells you which of the four adjacent chunks lie across a border.
+- `/vn territory validate` checks ownership, connectivity and the update queue without changing the world.
+
+### Diagnostics
+
+- `/vn validate` checks for duplicate settlement IDs and reports the save format version without changing the data.
+- `/vn debug` enables DEBUG logging of validation results on the server. Run `/vn validate`, then use `/vn debug` again to switch logging off. The setting resets when the server stops.

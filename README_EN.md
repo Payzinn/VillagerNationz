@@ -1,0 +1,45 @@
+# Villager Nations
+
+[Русский](README.md) · **English**
+
+**Villager Nations** is a Minecraft Java Edition mod about villages growing into independent communities. Imagine trading with one village, falling out with another, then finding out the two have formed an alliance.
+
+**The mod is in development.** The main build already gives villages persistent names and colors. Alliances and reputation are planned. Villager Nations doesn't change trade prices yet.
+
+## What you can try today
+
+Visit a village in the Overworld. The mod registers it when Minecraft loads the chunk where the village started generating. This works in existing worlds, too. If you can only see the outskirts, explore a little farther.
+
+Each settlement gets a unique Russian name, a color, and a center. They survive server restarts, and changing your game language keeps the original name.
+
+For now, you'll need operator permissions to see these details. Run `/vn settlement list`, copy a village's ID, then use it in `/vn settlement info <uuid>`. The command shows the village color. Clothing and map colors are planned for later.
+
+Move a villager across the world and they still belong to their home village. When you travel far enough for the area to unload, its residents still count toward the population.
+
+You can also start a settlement away from existing villages. You'll need a bell, three villagers who don't already belong to a settlement, and three available beds. Keep the area loaded and the conditions in place for three consecutive in-game days. See [founding a settlement](docs/CONFIGURATION.md#founding-a-settlement).
+
+## Territories in the test build
+
+In the [territory build](docs/INSTALLATION.md#choosing-a-build), villages have borders. When a settlement needs more room, it can claim a neighboring chunk if the land is free. Villages keep their land even when no players are nearby.
+
+You can still build, mine and travel as usual. A change of borders never changes a villager's home settlement. Operators can stand on a plot and run `/vn territory info` to find out who owns it.
+
+## What's planned
+
+- **Reputation and trade.** How you treat a village's residents will affect prices and whether they'll trade with you. Friends playing on the same server can earn different reputations in the same village.
+- **Residents and defense.** Village colors will help you recognize residents and guards. Guards and iron golems will defend their home settlement.
+- **Alliances and nations.** Villages with distinct personalities will negotiate, clash, or join together to form nations with capitals. Your actions will influence those relationships.
+- **Maps and history.** As you explore, your map will reveal settlements and their borders. A record of events will tell you when alliances formed or villages disappeared.
+- **Settings and add-ons.** Plans include in-game menus in English and Russian and more ways for add-on authors to extend the mod.
+
+## Installation
+
+1. Set up **Minecraft Java 1.20.1** with **Forge 47.4.29** and **Java 17**.
+2. Put the Villager Nations JAR and the required Forge build of [Guard Villagers](https://modrinth.com/mod/guard-villagers) **1.20.1-1.6.20** in your profile's `mods` folder. For multiplayer, install both mods on the server and on each client.
+3. Back up your world, launch Forge, and check that both mods appear in the Mods menu.
+
+If you have the source code, [build the JAR](docs/DEVELOPMENT.md#english). There is no Fabric build. Check other village generators and mods that change villager behavior separately before adding them to a pack.
+
+## Guides
+
+[Installation and updates](docs/INSTALLATION.md#english) · [Commands](docs/COMMANDS.md#english) · [Configuration](docs/CONFIGURATION.md#english) · [Building and testing](docs/DEVELOPMENT.md#english) · [Add-on API](docs/API.md#english)

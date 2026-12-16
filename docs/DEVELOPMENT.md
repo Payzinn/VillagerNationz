@@ -1,0 +1,69 @@
+# Сборка и тесты · Building and testing
+
+[Villager Nations](../README.md) · [English](#english)
+
+## Русский
+
+### Получение JAR
+
+Установите JDK 17. Откройте терминал в корне проекта, где находятся `gradlew` и `gradlew.bat`. Для первой сборки нужен доступ в интернет. Проект использует Gradle Wrapper 8.8, ForgeGradle 6.0.54 и официальные имена Mojang для Minecraft 1.20.1.
+
+На Windows выполните `.\gradlew.bat :forge:build`, на Linux или macOS — `./gradlew :forge:build`. Для [установки](INSTALLATION.md) возьмите `forge/build/libs/villager-nations-0.1.0.jar`. Он содержит код мода и переводы. Оригинальный Guard Villagers устанавливается отдельно.
+
+### Задачи Gradle
+
+Запускайте нужную команду отдельно. Для полной чистой сборки выберите последнюю строку.
+
+```powershell
+.\gradlew.bat :api:build :core:test
+.\gradlew.bat :forge:build
+.\gradlew.bat :forge:verifyTranslations
+.\gradlew.bat :forge:runGameTestServer
+.\gradlew.bat :forge:runClient
+.\gradlew.bat :forge:runServer
+.\gradlew.bat clean build
+```
+
+`api` содержит контракты для аддонов, `core` — правила игры, `forge` связывает их с Minecraft. Сборка проверяет состав JAR, оригинальный файл Guard Villagers и соответствие ключей и параметров переводов `ru_ru` и `en_us`.
+
+### Тестовые профили
+
+- Клиент использует `forge/run/client`.
+- Выделенный сервер использует `forge/run/server`. Прочитайте [Minecraft EULA](https://aka.ms/MinecraftEULA). При согласии укажите `eula=true` в созданном сервером `eula.txt`.
+- GameTest использует `forge/run/gametest`. Держите в этом каталоге только тестовые миры.
+
+Чтобы проверить собранный JAR вне среды разработки, создайте отдельный профиль Forge с Guard Villagers. Используйте копию мира. Сравните идентификаторы из [списка поселений](COMMANDS.md) до и после перезапуска. В сборке с территориями проверьте `/vn territory validate` и сравните `/vn territory info` в одном и том же чанке до и после перезапуска между циклами расширения.
+
+## English
+
+[Villager Nations](../README_EN.md) · [Русский](#русский)
+
+### Building a JAR
+
+Install JDK 17. Open a terminal at the project root, alongside `gradlew` and `gradlew.bat`. The first build needs internet access. The project uses Gradle Wrapper 8.8, ForgeGradle 6.0.54, and official Mojang mappings for Minecraft 1.20.1.
+
+Run `.\gradlew.bat :forge:build` on Windows or `./gradlew :forge:build` on Linux or macOS. [Install](INSTALLATION.md#english) the resulting `forge/build/libs/villager-nations-0.1.0.jar`. It contains the mod code and translations. Install the original Guard Villagers JAR separately.
+
+### Gradle tasks
+
+Pick the task you need. The last line runs a full clean build.
+
+```powershell
+.\gradlew.bat :api:build :core:test
+.\gradlew.bat :forge:build
+.\gradlew.bat :forge:verifyTranslations
+.\gradlew.bat :forge:runGameTestServer
+.\gradlew.bat :forge:runClient
+.\gradlew.bat :forge:runServer
+.\gradlew.bat clean build
+```
+
+The `api` module defines add-on contracts, `core` handles game rules, and `forge` connects them to Minecraft. The build checks the JAR contents, the original Guard Villagers file, and matching keys and placeholders in `ru_ru` and `en_us`.
+
+### Test profiles
+
+- The client uses `forge/run/client`.
+- The dedicated server uses `forge/run/server`. Read the [Minecraft EULA](https://aka.ms/MinecraftEULA). If you agree, set `eula=true` in the server-generated `eula.txt`.
+- GameTest uses `forge/run/gametest`. Keep only test worlds in this directory.
+
+To check the packaged JAR outside the development environment, create a separate Forge profile with Guard Villagers. Use a copy of a world and compare the IDs in the [settlement list](COMMANDS.md#english) before and after a restart. In the territory build, run `/vn territory validate` and compare `/vn territory info` in the same chunk before and after restarting between expansion cycles.

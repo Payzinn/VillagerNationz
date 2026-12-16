@@ -1,0 +1,81 @@
+# API для аддонов · Add-on API
+
+[Villager Nations](../README.md) · [English](#english)
+
+## Русский
+
+В основной сборке доступен экспериментальный API 0.4 для чтения данных поселений. Он предназначен для доверенного серверного кода. Вызывайте его в основном потоке сервера. Проверяйте версию через `api.version()`. Версия API и формат сохранения меняются независимо.
+
+### Поиск поселения
+
+Используйте UUID из [команды list](COMMANDS.md). Название служит для отображения. Этот пример возвращает пустой `Optional`, если реестр недоступен или поселение неизвестно.
+
+```java
+import io.github.villagernations.api.model.SettlementId;
+import io.github.villagernations.api.model.SettlementView;
+import io.github.villagernations.forge.VillagerNationsMod;
+import java.util.Optional;
+import java.util.UUID;
+import net.minecraft.server.MinecraftServer;
+
+final class VillageLookup {
+    static Optional<SettlementView> find(MinecraftServer server, UUID id) {
+        return VillagerNationsMod.api(server)
+            .flatMap(api -> api.settlement(new SettlementId(id)));
+    }
+}
+```
+
+- `settlement(id)` возвращает одну запись. Поле `details()` может быть пустым у поселений из старых сохранений.
+- `centeredIn(new ChunkKey("minecraft:overworld", x, z))` ищет центры поселений в чанке. Передавайте координаты чанка. Результат не определяет владение территорией.
+- `snapshot()` возвращает полный снимок реестра. Для частых запросов по одному ID используйте `settlement(id)`.
+
+Снимки неизменяемы и остаются доступны после остановки сервера. Для нового сеанса получите новый объект API. Не отправляйте игрокам весь реестр или координаты неизвестных им деревень.
+
+### Население и земля
+
+Используйте `npc(id)` для логического ID жителя, `representation(entityUuid)` для UUID текущей сущности, `members(settlementId)` для списка участников и `population(settlementId)` для счётчиков. При преобразовании UUID сущности может измениться. Для постоянных связей храните `NpcId`. `trackedFromFounding()` в `PopulationView` показывает, ведётся ли учёт с основания. При неполной переписи ноль известных жителей не доказывает гибель деревни.
+
+В [сборке с территориями](INSTALLATION.md#выбор-сборки) API 0.5 добавляет `owner(chunkKey)` и `territory(settlementId)`. Первый запрос возвращает `Optional<TerritoryView>`, второй — неизменяемый список `ChunkKey` в порядке присоединения. Пустой список возможен до первой проверки. Обе операции обходятся без загрузки чанков. Реализациям интерфейса нужны оба новых метода.
+
+Изменение реестра через публичный API пока не поддерживается.
+
+## English
+
+[Villager Nations](../README_EN.md) · [Русский](#русский)
+
+The main build provides experimental API 0.4 for read-only access to settlements from trusted server code. Call it on the server thread. Use `api.version()` to check the contract version. API and save format versions are independent.
+
+### Looking up a settlement
+
+Use the UUID from the [list command](COMMANDS.md#english). Names are for display. This example returns an empty `Optional` if the registry is unavailable or the ID is unknown.
+
+```java
+import io.github.villagernations.api.model.SettlementId;
+import io.github.villagernations.api.model.SettlementView;
+import io.github.villagernations.forge.VillagerNationsMod;
+import java.util.Optional;
+import java.util.UUID;
+import net.minecraft.server.MinecraftServer;
+
+final class VillageLookup {
+    static Optional<SettlementView> find(MinecraftServer server, UUID id) {
+        return VillagerNationsMod.api(server)
+            .flatMap(api -> api.settlement(new SettlementId(id)));
+    }
+}
+```
+
+- `settlement(id)` returns one record. Its `details()` may be empty for settlements from older saves.
+- `centeredIn(new ChunkKey("minecraft:overworld", x, z))` finds settlements whose centers lie in the given chunk. Use chunk coordinates. The result doesn't establish land ownership.
+- `snapshot()` returns the full registry. For repeated lookups of one ID, use `settlement(id)`.
+
+Snapshots are immutable and can outlive the server. Obtain a fresh API instance for each new session. Keep the full registry and undiscovered village coordinates private on the server.
+
+### Residents and land
+
+Use `npc(id)` for a villager's logical ID, `representation(entityUuid)` for the current entity UUID, `members(settlementId)` for member IDs, and `population(settlementId)` for counts. Entity UUIDs can change during conversion. Store `NpcId` for lasting references. Check `PopulationView.trackedFromFounding()` for census coverage. Zero known residents in a partial census doesn't prove that a settlement is gone.
+
+The [territory build](INSTALLATION.md#choosing-a-build) adds two methods in API 0.5. Implement both if you provide your own implementation. `owner(chunkKey)` returns an `Optional<TerritoryView>`. `territory(settlementId)` returns an immutable list of `ChunkKey` values in acquisition order. It may be empty before the first check. Neither query loads chunks.
+
+The public API doesn't support registry changes yet.
