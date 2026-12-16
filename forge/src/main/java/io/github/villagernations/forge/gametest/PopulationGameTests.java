@@ -4,6 +4,7 @@ import io.github.villagernations.api.model.*;
 import io.github.villagernations.core.application.WorldRuntime;
 import io.github.villagernations.core.domain.VillageSite;
 import io.github.villagernations.forge.VillagerNationsMod;
+import io.github.villagernations.forge.discovery.TerritorySurvey;
 import io.github.villagernations.forge.persistence.RegistryData;
 import io.github.villagernations.forge.population.Residents;
 import java.io.ByteArrayOutputStream;
@@ -186,8 +187,7 @@ public final class PopulationGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "district", batch = "founding")
-    public static void occupiedBedsAndFormation(GameTestHelper helper) {
+    private static BlockPos buildVillage(GameTestHelper helper) {
         var level = helper.getLevel();
         var bell = helper.absolutePos(new BlockPos(20, 2, 20));
         for (int x = -3; x <= 3; x++) {
@@ -199,6 +199,13 @@ public final class PopulationGameTests {
             level.setBlock(bell.offset(x, 0, 1), bed.setValue(BedBlock.PART, BedPart.FOOT), 2);
             level.setBlock(bell.offset(x, 0, 2), bed.setValue(BedBlock.PART, BedPart.HEAD), 2);
         }
+        return bell;
+    }
+
+    @GameTest(template = "district", batch = "founding")
+    public static void occupiedBedsAndFormation(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var bell = buildVillage(helper);
         helper.runAfterDelay(3, () -> {
             // Keep the fixture independent of AI wandering in from previous batches. A founding
             // villager may already own a HOME ticket even though the bed is physically empty.
@@ -265,6 +272,165 @@ public final class PopulationGameTests {
             }
             helper.succeed();
         });
+    }
+
+    private enum Change { REMOVE_BELL, REMOVE_BEDS, ONE_SURVIVOR, SECOND_BELL }
+
+    @GameTest(template = "district", batch = "stability")
+    public static void removedBell(GameTestHelper helper) {
+        verifyEstablished(helper, Change.REMOVE_BELL);
+    }
+
+    @GameTest(template = "district", batch = "stability")
+    public static void removedBeds(GameTestHelper helper) {
+        verifyEstablished(helper, Change.REMOVE_BEDS);
+    }
+
+    @GameTest(template = "district", batch = "stability")
+    public static void survivingFounder(GameTestHelper helper) {
+        verifyEstablished(helper, Change.ONE_SURVIVOR);
+    }
+
+    @GameTest(template = "district", batch = "stability")
+    public static void additionalBell(GameTestHelper helper) {
+        verifyEstablished(helper, Change.SECOND_BELL);
+    }
+
+    private static SettlementId found(WorldRuntime runtime, BlockPos bell, List<UUID> people) {
+        var key = new ChunkKey("minecraft:overworld", bell.getX() >> 4, bell.getZ() >> 4);
+        var site = new VillageSite(key, "villagernations:bell/test", bell.getX(), bell.getY(), bell.getZ());
+        var proof = new Founding();
+        // Replay the qualifying interval without repeating the physical POI benchmark.
+        for (long tick = 0; tick < Founding.REQUIRED_TICKS; tick++) {
+            proof.observe(tick, people.size(), 3, true, false);
+        }
+        return runtime.found(proof, site, people, 3, true, false).orElseThrow().id();
+    }
+
+    private static void verifyEstablished(GameTestHelper helper, Change change) {
+        var level = helper.getLevel();
+        var bell = buildVillage(helper);
+        var second = bell.east(3);
+        var clock = new long[]{Founding.REQUIRED_TICKS};
+        var data = new RegistryData();
+        var people = new ArrayList<net.minecraft.world.entity.npc.Villager>();
+        try (var runtime = new WorldRuntime(data, () -> clock[0], UUID::randomUUID)) {
+            var tracker = new Residents(runtime);
+            for (int i = 0; i < 3; i++) {
+                var v = helper.spawn(EntityType.VILLAGER, 18 + i, 2, 18);
+                people.add(v);
+                tracker.join(v, false, 1);
+            }
+            tracker.tick(level, 1, 1200);
+            var id = found(runtime, bell, people.stream().map(v -> v.getUUID()).toList());
+            runtime.updateTerritories(1, 200, true, k -> TerritorySurvey.read(level, k), () -> true);
+            var land = runtime.queries().territory(id);
+            helper.assertTrue(!land.isEmpty(), "Missing starting land");
+            switch (change) {
+                case REMOVE_BELL -> level.setBlock(bell, Blocks.AIR.defaultBlockState(), 2);
+                case REMOVE_BEDS -> clearBeds(level, bell);
+                case ONE_SURVIVOR -> {
+                    for (var v : people.subList(0, 2)) {
+                        // kill() delays removal until the death animation completes.
+                        v.remove(net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+                        tracker.leave(v);
+                    }
+                }
+                case SECOND_BELL -> {
+                    level.setBlock(second, Blocks.BELL.defaultBlockState(), 2);
+                    helper.assertTrue(level.getBlockState(second).is(Blocks.BELL), "Missing additional bell");
+                    // Inside the second bell's range but outside the first center's membership radius.
+                    for (int i = 0; i < 3; i++) {
+                        var v = helper.spawn(EntityType.VILLAGER, 37, 2, 19 + i);
+                        people.add(v);
+                        tracker.join(v, false, 1);
+                    }
+                }
+            }
+            for (long elapsed = 0; elapsed <= Founding.REQUIRED_TICKS; elapsed++, clock[0]++) {
+                tracker.tick(level, 1, 1200);
+                if (elapsed % 24000 != 0) continue;
+                runtime.updateTerritories(1, 200, true, k -> TerritorySurvey.read(level, k), () -> true);
+                checkEstablished(helper, runtime, id, land, change);
+            }
+            var reload = RegistryData.decode(data.save(new CompoundTag()));
+            try (var session = new WorldRuntime(reload, () -> clock[0], UUID::randomUUID)) {
+                checkEstablished(helper, session, id, land, change);
+            }
+        } finally {
+            people.forEach(v -> v.discard());
+            clearBeds(level, bell);
+            level.setBlock(bell, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(second, Blocks.AIR.defaultBlockState(), 2);
+        }
+        helper.succeed();
+    }
+
+    private static void checkEstablished(GameTestHelper helper, WorldRuntime runtime, SettlementId id,
+                                         List<ChunkKey> land, Change change) {
+        var api = runtime.queries();
+        helper.assertTrue(runtime.settlementCount() == 1 && api.settlement(id).isPresent(), "Identity changed");
+        var census = api.population(id).orElseThrow();
+        helper.assertTrue(census.total() == (change == Change.ONE_SURVIVOR ? 1 : 3)
+            && census.status(runtime.tick(), 1) == PopulationView.Status.ACTIVE, "Unexpected census " + census);
+        helper.assertTrue(runtime.validTerritories() && api.territory(id).containsAll(land)
+            && land.stream().allMatch(k -> api.owner(k).orElseThrow().owner().equals(id)), "Lost original land");
+    }
+
+    @GameTest(template = "room")
+    public static void lateNaturalCenter(GameTestHelper helper) {
+        var data = new RegistryData();
+        var clock = new long[]{Founding.REQUIRED_TICKS};
+        var founders = List.of(new UUID(1, 1), new UUID(1, 2), new UUID(1, 3));
+        var center = new ChunkKey("minecraft:overworld", -1, 0);
+        var site = new VillageSite(new ChunkKey("minecraft:overworld", -2, 0),
+            "minecraft:village_plains", -8, 64, 8);
+        SettlementId first;
+        SettlementId late;
+        CompoundTag saved;
+        try (var runtime = new WorldRuntime(data, () -> clock[0], UUID::randomUUID)) {
+            founders.forEach(v -> data.population().join(v, Optional.empty(), Optional.empty()).orElseThrow());
+            first = found(runtime, new BlockPos(8, 64, 8), founders);
+            runtime.updateTerritories(1, 200, true, k -> Optional.empty(), () -> true);
+            helper.assertTrue(runtime.queries().territory(first).size() == 1
+                && runtime.queries().owner(center).isEmpty(), "Center already occupied at founding");
+            clock[0] += 200;
+            runtime.updateTerritories(1, 200, true, k -> Optional.empty(), () -> true);
+            helper.assertTrue(runtime.queries().owner(center).orElseThrow().owner().equals(first), "No expansion");
+            var village = runtime.observe(site).orElseThrow();
+            late = village.id();
+            helper.assertTrue(village.details().orElseThrow().origin() == SettlementDetails.Origin.NATURAL
+                && village.details().orElseThrow().centerChunk().equals(center), "Wrong natural center");
+            data.population().join(new UUID(2, 1), Optional.empty(), Optional.of(late)).orElseThrow();
+            helper.assertTrue(runtime.updateTerritories(1, 200, true, k -> Optional.empty(), () -> true) == 1
+                && runtime.queries().territory(late).isEmpty() && runtime.validTerritories(), "Conflicting claim");
+            saved = data.save(new CompoundTag());
+        }
+        var reload = RegistryData.decode(saved);
+        helper.assertTrue(reload.save(new CompoundTag()).equals(saved), "Territory save changed on reload");
+        try (var runtime = new WorldRuntime(reload, () -> clock[0], UUID::randomUUID)) {
+            var api = runtime.queries();
+            helper.assertTrue(runtime.observe(site).isEmpty() && runtime.settlementCount() == 2
+                && api.population(late).orElseThrow().total() == 1, "Late village lost or duplicated");
+            helper.assertTrue(runtime.updateTerritories(1, 200, true, k -> Optional.empty(), () -> true) == 0,
+                "Repeated a completed cycle");
+            for (int i = 0; i < 100; i++) {
+                clock[0] += 200;
+                helper.assertTrue(runtime.updateTerritories(1, 200, true, k -> Optional.empty(), () -> true) == 2,
+                    "Missing scheduled retry");
+                helper.assertTrue(runtime.validTerritories() && api.territory(late).isEmpty()
+                    && api.owner(center).orElseThrow().owner().equals(first), "Overlapping land");
+            }
+            founders.forEach(v -> reload.population().leave(v, NpcView.Presence.DECEASED, clock[0]));
+            // Either settlement may run first on the release tick.
+            for (int i = 0; i < 2; i++) {
+                clock[0] += 200;
+                runtime.updateTerritories(1, 200, true, k -> Optional.empty(), () -> true);
+            }
+            helper.assertTrue(runtime.validTerritories() && api.territory(first).isEmpty()
+                && api.owner(center).orElseThrow().owner().equals(late), "Free center never claimed");
+        }
+        helper.succeed();
     }
 
     private static void clearBeds(net.minecraft.server.level.ServerLevel level, BlockPos center) {
