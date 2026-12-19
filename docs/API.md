@@ -4,7 +4,7 @@
 
 ## Русский
 
-В основной сборке доступен экспериментальный API 0.5 для чтения данных поселений. Он предназначен для доверенного серверного кода. Вызывайте его в основном потоке сервера. Проверяйте версию через `api.version()`. Версия API и формат сохранения меняются независимо.
+В основной сборке доступен экспериментальный API 0.6 для чтения данных поселений. Он предназначен для доверенного серверного кода. Вызывайте его в основном потоке сервера. Проверяйте версию через `api.version()`. Версия API и формат сохранения меняются независимо.
 
 ### Поиск поселения
 
@@ -38,7 +38,9 @@ final class VillageLookup {
 
 В [сборке с территориями](INSTALLATION.md#выбор-сборки) API 0.5 добавляет `owner(chunkKey)` и `territory(settlementId)`. Первый запрос возвращает `Optional<TerritoryView>`, второй — неизменяемый список `ChunkKey` в порядке присоединения. Первый элемент — стартовый чанк территории, который может отличаться от `centerChunk()` и чанка генерации `start()`. До распределения земли, при ожидании участка или после освобождения список пуст. Обе операции обходятся без загрузки чанков. Реализациям интерфейса нужны оба новых метода.
 
-В тестовой сборке API 0.6 добавляет обязательный метод `reputation(PlayerId, SettlementId)`. Результат `Optional<Standing>` пуст для неизвестного поселения. Для новой пары возвращается 0. У снимка доступны `reputation().points()`, `status()` и `status().tradingAllowed()`. Запрос не создаёт запись. После изменения настроек запросите новый снимок.
+В тестовой сборке API 0.7 добавляет формы `GUARD` и `IRON_GOLEM` в `NpcView.Form`. Проверьте исчерпывающие switch. В `PopulationView` доступны `guards()`, `loadedGuards()` и `golems()`. Стражники входят в `total()` и `members()`, големы учитываются отдельно. Число загруженных стражников не гарантирует готовность к бою.
+
+API 0.6 добавляет обязательный метод `reputation(PlayerId, SettlementId)`. Результат `Optional<Standing>` пуст для неизвестного поселения. Для новой пары возвращается 0. У снимка доступны `reputation().points()`, `status()` и `status().tradingAllowed()`. Запрос не создаёт запись. После изменения настроек запросите новый снимок.
 
 Изменение реестра через публичный API пока не поддерживается.
 
@@ -46,7 +48,7 @@ final class VillageLookup {
 
 [Villager Nations](../README_EN.md) · [Русский](#русский)
 
-The main build provides experimental API 0.5 for read-only access to settlements from trusted server code. Call it on the server thread. Use `api.version()` to check the contract version. API and save format versions are independent.
+The main build provides experimental API 0.6 for read-only access to settlements from trusted server code. Call it on the server thread. Use `api.version()` to check the contract version. API and save format versions are independent.
 
 ### Looking up a settlement
 
@@ -80,6 +82,8 @@ Use `npc(id)` for a villager's logical ID, `representation(entityUuid)` for the 
 
 The [territory build](INSTALLATION.md#choosing-a-build) adds two methods in API 0.5. Implement both if you provide your own implementation. `owner(chunkKey)` returns an `Optional<TerritoryView>`. `territory(settlementId)` returns an immutable list of `ChunkKey` values in acquisition order. The first entry is the territorial starting chunk. It may differ from both `centerChunk()` and the structure origin `start()`. The list is empty before allocation, while waiting for land or after release. Neither query loads chunks.
 
-Test build API 0.6 requires `reputation(PlayerId, SettlementId)`. It returns an empty `Optional<Standing>` for an unknown settlement and zero points for a new pair. Read `reputation().points()`, `status()` and `status().tradingAllowed()` on the snapshot. Queries create no entries. Request a fresh snapshot after settings change.
+Test build API 0.7 adds `GUARD` and `IRON_GOLEM` to `NpcView.Form`. Review exhaustive switches. `PopulationView` provides `guards()`, `loadedGuards()` and `golems()`. Guards count toward `total()` and `members()`. Golems are counted separately. Loaded guards may be unavailable for combat.
+
+API 0.6 requires `reputation(PlayerId, SettlementId)`. It returns an empty `Optional<Standing>` for an unknown settlement and zero points for a new pair. Read `reputation().points()`, `status()` and `status().tradingAllowed()` on the snapshot. Queries create no entries. Request a fresh snapshot after settings change.
 
 The public API doesn't support registry changes yet.

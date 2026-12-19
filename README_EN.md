@@ -4,7 +4,7 @@
 
 **Villager Nations** is a Minecraft Java Edition mod about villages growing into independent communities. Imagine trading with one village, falling out with another, then finding out the two have formed an alliance.
 
-**The mod is in development.** Villages in the main build have names, colors and borders. In the [test build](docs/INSTALLATION.md#choosing-a-build), villagers also remember how you treat them.
+**The mod is in development.** Villages in the main build have names, colors and borders. Villagers remember how you treat them. In the [test build](docs/INSTALLATION.md#choosing-a-build), a colored belt shows which village a resident or guard belongs to.
 
 ## What you can try today
 
@@ -12,7 +12,7 @@ Visit a village in the Overworld. The mod registers it when Minecraft loads the 
 
 Each settlement gets a unique Russian name, a color, and a center. They survive server restarts, and changing your game language keeps the original name.
 
-For now, you'll need operator permissions to see these details. Run `/vn settlement list`, copy a village's ID, then use it in `/vn settlement info <uuid>`. The command shows the village color. Clothing and map colors are planned for later.
+For now, you'll need operator permissions to see these details. Run `/vn settlement list`, copy a village's ID, then use it in `/vn settlement info <uuid>`. The command shows the village color.
 
 Move a villager across the world and they still belong to their home village. When you travel far enough for the area to unload, its residents still count toward the population.
 
@@ -26,15 +26,19 @@ If another settlement owns the center chunk, the village can start on suitable n
 
 You can still build, mine and travel as usual. A change of borders never changes a villager's home settlement. Operators can stand on a plot and run `/vn territory info` to find out who owns it.
 
-## Reputation in the test build
+## Reputation
 
 You and a friend can get different prices from the same villager. Each village starts out neutral toward you. Trade, cure zombie villagers and help defeat raids to earn discounts.
 
 Harming villagers drives up prices and can make a village refuse to trade. Waiting won't repair your reputation. To make amends, hold an emerald or an emerald block in your main hand, sneak and right-click an adult villager. Donations earn only a few points per day.
 
-## What's planned
+## Defenders in the test build
 
-- **Residents and defense.** Village colors will help you recognize residents and guards. Guards and iron golems will defend their home settlement.
+A villager who becomes a guard keeps the color of their home village, even after moving away. Villagers without a home settlement have no colored belt.
+
+If a village considers you an enemy, its guards and iron golems may attack when they spot you nearby. A friend with neutral standing can walk past. Making amends ends hostility caused by your reputation, though defenders can still fight back if attacked. Golems you build yourself stay independent.
+
+## What's planned
 - **Alliances and nations.** Villages with distinct personalities will negotiate, clash, or join together to form nations with capitals. Your actions will influence those relationships.
 - **Maps and history.** As you explore, your map will reveal settlements and their borders. A record of events will tell you when alliances formed or villages disappeared.
 - **Settings and add-ons.** Plans include in-game menus in English and Russian and more ways for add-on authors to extend the mod.

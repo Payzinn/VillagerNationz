@@ -28,7 +28,11 @@ Forge создаёт файлы конфигурации при первом з�
 
 Срок освобождения действует только при учёте с основания. При неполной переписи исчезновение известных жителей не освобождает землю.
 
-### Репутация в тестовой сборке
+### Защитники в тестовой сборке
+
+Урон стражнику стоит 5 очков. Смертельный удар по стражнику или деревенскому голему стоит в сумме 20 очков. При враждебности или статусе заклятого врага свободный защитник замечает игрока в прямой видимости в пределах 16 блоков. Высокая репутация не даёт прав командования. Число стражников при генерации деревни задаёт Guard Villagers.
+
+### Репутация
 
 Параметры находятся в `serverconfig/villagernations-server.toml`. Строка `reputationThresholds = "-75,-40,-10,11,51,81"` задаёт нижние границы шести статусов после первого. Укажите шесть возрастающих целых от −99 до 100. Ноль должен оставаться нейтральным.
 
@@ -82,7 +86,11 @@ Two server settings control membership checks and the release delay.
 
 The release delay only applies to settlements tracked from founding. A partial census cannot trigger land release when all known residents die.
 
-### Reputation in the test build
+### Defenders in the test build
+
+Hurting a guard costs 5 points. A killing blow to a guard or a village iron golem costs 20 points in total. Idle defenders can target hostile players and sworn enemies within 16 blocks and in direct sight. High standing grants no command privileges. Guard Villagers controls the number of guards spawned during village generation.
+
+### Reputation
 
 In `serverconfig/villagernations-server.toml`, `reputationThresholds = "-75,-40,-10,11,51,81"` sets the inclusive lower bounds of the six tiers above the first. Supply six increasing integers from −99 to 100. Zero must stay neutral.
 
