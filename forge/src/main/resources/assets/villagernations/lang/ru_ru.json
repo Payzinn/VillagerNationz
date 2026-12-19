@@ -40,6 +40,7 @@
   "message.villagernations.active": "Действующее",
   "message.villagernations.abandoned": "Заброшено",
   "message.villagernations.destroyed": "Прекратило существование",
+  "message.villagernations.defenders": "Стражников %1$s (загружено %2$s). Деревенских железных големов %3$s.",
   "message.villagernations.census": "%1$s. Население %2$s. Загружено %3$s, выгружено %4$s, неизвестно %5$s. Из них зомби-жителей %6$s.",
   "config.villagernations.grace_ticks": "Задержка освобождения в тиках",
   "config.villagernations.grace_ticks.tooltip": "Время после последней подтверждённой смерти до снятия ограничения на основание (0–2400000 тиков).",

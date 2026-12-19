@@ -23,7 +23,7 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /** Canonical overworld registry shared by all dimensions of one server. */
 public final class RegistryData extends SavedData implements WorldRepository {
-    public static final int SCHEMA_VERSION = 6;
+    public static final int SCHEMA_VERSION = 7;
     private static final String KEY = "villagernations";
     private SettlementRegistry state;
     private Population residents;
@@ -96,9 +96,13 @@ public final class RegistryData extends SavedData implements WorldRepository {
                         || (person.contains("owner") && !person.hasUUID("owner"))) {
                     throw new IllegalArgumentException("Malformed NPC identity");
                 }
+                var form = NpcView.Form.valueOf(person.getString("form"));
+                if (version < 7 && (form == NpcView.Form.GUARD || form == NpcView.Form.IRON_GOLEM)) {
+                    throw new IllegalArgumentException("Defender in legacy census");
+                }
                 population.restore(new NpcView(new NpcId(person.getUUID("npc")), person.getUUID("entity"),
                     person.hasUUID("owner") ? Optional.of(new SettlementId(person.getUUID("owner"))) : Optional.empty(),
-                    NpcView.Form.valueOf(person.getString("form")), NpcView.Presence.valueOf(person.getString("presence"))));
+                    form, NpcView.Presence.valueOf(person.getString("presence"))));
             }
             for (int i = 0; i < entries.size(); i++) {
                 var entry = entries.getCompound(i);

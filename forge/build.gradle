@@ -75,7 +75,7 @@ dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     implementation project(':api')
     implementation project(':core')
-    runtimeOnly fg.deobf(guardCoordinate)
+    implementation fg.deobf(guardCoordinate)
 }
 
 // Modrinth's Maven coordinate omits the Minecraft prefix in Implementation-Version.
@@ -168,6 +168,7 @@ def verifyProductionJar = tasks.register('verifyProductionJar') {
             }
             // Only our compiled production classes and declared resources belong in the jar.
             def expected = ['META-INF/MANIFEST.MF', 'META-INF/mods.toml', 'pack.mcmeta'] as Set
+            expected.add('assets/villagernations/textures/entity/belt.png')
             expected.addAll(languageFiles)
             [project(':api'), project(':core'), project].each { module ->
                 module.sourceSets.main.output.classesDirs.asFileTree.matching {

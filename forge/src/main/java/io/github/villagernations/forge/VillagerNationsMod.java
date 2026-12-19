@@ -30,6 +30,10 @@ import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.monster.ZombieVillager;
 import net.minecraft.world.entity.LivingEntity;
+import io.github.villagernations.forge.population.Residents;
+import io.github.villagernations.forge.integration.guardvillagers.GuardAdapter;
+import io.github.villagernations.forge.network.BeltSync;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
@@ -48,6 +52,29 @@ public final class VillagerNationsMod {
         var settings = new ModSettings(context);
         context.getModEventBus().addListener(settings::onConfig);
         var bus = MinecraftForge.EVENT_BUS;
+        BeltSync.register();
+        bus.addListener((PlayerEvent.StartTracking event) -> {
+            if (event.getEntity() instanceof ServerPlayer player && event.getTarget() instanceof LivingEntity mob
+                    && (mob instanceof Villager || GuardAdapter.guard(mob))) {
+                sessions.residents(player.server).ifPresent(r -> r.belts().tracking(player, mob));
+            }
+        });
+        bus.addListener(EventPriority.HIGHEST, (PlayerInteractEvent.EntityInteract event) -> {
+            if (event.getEntity() instanceof ServerPlayer p && event.getTarget() instanceof Villager) {
+                sessions.residents(p.server).ifPresent(r -> r.guards().begin(event));
+            }
+        });
+        bus.addListener(EventPriority.LOWEST, true, (PlayerInteractEvent.EntityInteract event) -> {
+            if (event.getEntity() instanceof ServerPlayer p && event.getTarget() instanceof Villager) {
+                sessions.residents(p.server).ifPresent(r -> r.guards().finish(event.getTarget(), r::convert));
+            }
+        });
+        bus.addListener(EventPriority.LOWEST, (LivingConversionEvent.Pre event) -> {
+            if (event.getEntity().level() instanceof ServerLevel level && GuardAdapter.guard(event.getEntity())
+                    && event.getOutcome() == net.minecraft.world.entity.EntityType.ZOMBIE_VILLAGER) {
+                sessions.residents(level.getServer()).ifPresent(r -> r.guards().infection(event.getEntity()));
+            }
+        });
         // ServerStartingEvent fires after spawn preparation, too late to observe its chunks.
         bus.addListener((LevelEvent.Load event) -> {
             if (event.getLevel() instanceof ServerLevel level && level.dimension().equals(Level.OVERWORLD)) {
@@ -57,13 +84,13 @@ public final class VillagerNationsMod {
         bus.addListener(new VillageDiscovery(sessions)::loaded);
         bus.addListener(EventPriority.LOWEST, (EntityJoinLevelEvent event) -> {
             if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof LivingEntity mob
-                    && (mob instanceof Villager || mob instanceof ZombieVillager)) {
+                    && Residents.supported(mob)) {
                 sessions.residents(level.getServer()).ifPresent(r -> r.join(mob, event.loadedFromDisk(), settings.graceTicks()));
             }
         });
         bus.addListener((EntityLeaveLevelEvent event) -> {
             if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof LivingEntity mob
-                    && (mob instanceof Villager || mob instanceof ZombieVillager)) {
+                    && Residents.supported(mob)) {
                 sessions.residents(level.getServer()).ifPresent(r -> r.leave(mob));
             }
         });
@@ -76,12 +103,12 @@ public final class VillagerNationsMod {
             }
         });
         bus.addListener(EventPriority.LOWEST, (LivingDamageEvent event) -> {
-            if (event.getEntity() instanceof Villager v && v.level() instanceof ServerLevel level) {
+            if (Residents.supported(event.getEntity()) && event.getEntity().level() instanceof ServerLevel level) {
                 sessions.reputation(level.getServer()).ifPresent(r -> r.hurt(event));
             }
         });
         bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
-            if (event.getEntity() instanceof Villager v && v.level() instanceof ServerLevel level) {
+            if (Residents.supported(event.getEntity()) && event.getEntity().level() instanceof ServerLevel level) {
                 sessions.reputation(level.getServer()).ifPresent(r -> r.death(event));
             }
         });

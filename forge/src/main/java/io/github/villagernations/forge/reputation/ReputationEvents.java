@@ -12,7 +12,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.Entity;
+import io.github.villagernations.forge.integration.guardvillagers.GuardAdapter;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.monster.ZombieVillager;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.raid.Raid;
@@ -33,7 +35,7 @@ public final class ReputationEvents {
         this.players = players;
     }
 
-    private Optional<SettlementId> home(Villager v) {
+    private Optional<SettlementId> home(LivingEntity v) {
         return runtime.queries().representation(v.getUUID()).flatMap(NpcView::settlement);
     }
 
@@ -58,15 +60,22 @@ public final class ReputationEvents {
 
     public void hurt(LivingDamageEvent event) {
         // A lethal blow is accounted for only by the confirmed death callback.
-        if (event.getEntity() instanceof Villager v && event.getSource().getEntity() instanceof ServerPlayer p
+        var v = event.getEntity();
+        if ((v instanceof Villager || GuardAdapter.guard(v)) && event.getSource().getEntity() instanceof ServerPlayer p
                 && event.getAmount() > 0 && event.getAmount() < v.getHealth()) {
-            home(v).ifPresent(id -> record(p, id, Cause.VILLAGER_HURT, v.getStringUUID()));
+            home(v).ifPresent(id -> record(p, id, GuardAdapter.guard(v) ? Cause.GUARD_HURT : Cause.VILLAGER_HURT, v.getStringUUID()));
         }
     }
 
     public void death(LivingDeathEvent event) {
-        if (event.getEntity() instanceof Villager v && event.getSource().getEntity() instanceof ServerPlayer p) {
-            home(v).ifPresent(id -> record(p, id, Cause.VILLAGER_KILLED, v.getStringUUID()));
+        var v = event.getEntity();
+        if (event.getSource().getEntity() instanceof ServerPlayer p) {
+            Cause cause;
+            if (GuardAdapter.guard(v)) cause = Cause.GUARD_KILLED;
+            else if (v instanceof IronGolem golem && !golem.isPlayerCreated()) cause = Cause.GOLEM_KILLED;
+            else if (v instanceof Villager) cause = Cause.VILLAGER_KILLED;
+            else return;
+            home(v).ifPresent(id -> record(p, id, cause, v.getStringUUID()));
         }
     }
 

@@ -75,6 +75,8 @@ final class SettlementCommands {
         };
         source.sendSuccess(() -> Component.translatable("message.villagernations.census", status, census.total(),
             census.loaded(), census.unloaded(), census.unknown(), census.converted()), false);
+        source.sendSuccess(() -> Component.translatable("message.villagernations.defenders",
+            census.guards(), census.loadedGuards(), census.golems()), false);
         if (view.details().isPresent() && state != PopulationView.Status.DESTROYED) {
             var territory = runtime.territoryState(view.id());
             if (territory.land().isEmpty()) {

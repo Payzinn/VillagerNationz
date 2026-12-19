@@ -4,6 +4,10 @@ import io.github.villagernations.api.model.*;
 import io.github.villagernations.core.application.WorldRuntime;
 import io.github.villagernations.core.domain.Population;
 import java.util.*;
+import io.github.villagernations.forge.integration.guardvillagers.GuardAdapter;
+import io.github.villagernations.forge.network.BeltSync;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -19,9 +23,20 @@ public final class Residents {
     private static final int BATCH = 64;
     private record Arrival(LivingEntity entity, Optional<SettlementId> inherited) {}
     private final Map<UUID, Arrival> pending = new LinkedHashMap<>();
-    private final Map<UUID, Villager> free = new LinkedHashMap<>();
+    private final Map<UUID, LivingEntity> free = new LinkedHashMap<>();
     private final WorldRuntime runtime;
     private final Founders founders;
+    private final BeltSync belts = new BeltSync();
+    public BeltSync belts() { return belts; }
+
+    private final GuardAdapter guards = new GuardAdapter();
+
+    public GuardAdapter guards() { return guards; }
+
+    public static boolean supported(Entity entity) {
+        return entity instanceof Villager || entity instanceof ZombieVillager || GuardAdapter.guard(entity)
+            || entity instanceof IronGolem golem && !golem.isPlayerCreated();
+    }
 
     public Residents(WorldRuntime runtime) {
         this.runtime = runtime;
@@ -29,6 +44,8 @@ public final class Residents {
     }
 
     public void join(LivingEntity entity, boolean fromDisk, long grace) {
+        if (!supported(entity)) return;
+        if (!fromDisk) guards.arrival(entity);
         // Forge adds the replacement before LivingConversionEvent.Post. Resolve at tick end.
         var inherited = !fromDisk && entity instanceof Villager baby && baby.getAge() == -24000
             ? parents(baby, grace) : Optional.<SettlementId>empty();
@@ -63,7 +80,9 @@ public final class Residents {
     }
 
     public void leave(LivingEntity entity) {
+        if (GuardAdapter.guard(entity)) guards.finish(entity, this::convert);
         var id = entity.getUUID();
+        belts.leave(id);
         pending.remove(id);
         free.remove(id);
         var reason = entity.getRemovalReason();
@@ -73,14 +92,22 @@ public final class Residents {
     }
 
     public void convert(LivingEntity before, LivingEntity after) {
-        if (!(before instanceof Villager && after instanceof ZombieVillager)
+        if (!(before instanceof Villager && GuardAdapter.guard(after))
+                && !((before instanceof Villager || GuardAdapter.guard(before)) && after instanceof ZombieVillager)
                 && !(before instanceof ZombieVillager && after instanceof Villager)) return;
-        var form = after instanceof Villager ? NpcView.Form.VILLAGER : NpcView.Form.ZOMBIE_VILLAGER;
+        var form = form(after);
         runtime.populationStore().convert(before.getUUID(), after.getUUID(), form).ifPresent(row -> {
             free.remove(before.getUUID());
             pending.remove(before.getUUID());
             mark(after, row);
         });
+    }
+
+    private static NpcView.Form form(LivingEntity entity) {
+        if (GuardAdapter.guard(entity)) return NpcView.Form.GUARD;
+        if (entity instanceof IronGolem) return NpcView.Form.IRON_GOLEM;
+        if (entity instanceof ZombieVillager) return NpcView.Form.ZOMBIE_VILLAGER;
+        return NpcView.Form.VILLAGER;
     }
 
     private Optional<NpcId> tag(LivingEntity entity) {
@@ -94,6 +121,12 @@ public final class Residents {
         data.putUUID("world", runtime.worldId());
         data.putUUID("npc", row.id().value());
         row.settlement().ifPresent(s -> data.putUUID("settlement", s.value()));
+        if (row.settlement().isPresent()) {
+            if (GuardAdapter.guard(entity) || entity instanceof IronGolem) {
+                DefendResidents.attach((Mob) entity, runtime, row.settlement().get());
+            }
+            if (entity instanceof Villager || GuardAdapter.guard(entity)) belts.assign(entity, runtime, row);
+        }
         if (!data.equals(entity.getPersistentData().get(TAG))) entity.getPersistentData().put(TAG, data);
     }
 
@@ -104,13 +137,13 @@ public final class Residents {
         var existing = pop.entity(entity.getUUID());
         if (entity instanceof ZombieVillager && existing.isEmpty()) return;
         var owner = existing.flatMap(NpcView::settlement).or(arrival::inherited);
-        if (owner.isEmpty() && entity instanceof Villager) {
+        if (owner.isEmpty() && !(entity instanceof ZombieVillager)) {
             owner = LocalSites.owner(runtime, level, entity.blockPosition(), grace);
         }
-        pop.join(entity.getUUID(), tag(entity), owner).ifPresent(row -> {
+        pop.join(entity.getUUID(), tag(entity), owner, form(entity)).ifPresent(row -> {
             mark(entity, row);
-            if (row.settlement().isEmpty() && entity instanceof Villager v && level.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
-                free.put(v.getUUID(), v);
+            if (row.settlement().isEmpty() && !(entity instanceof ZombieVillager) && level.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
+                free.put(entity.getUUID(), entity);
             }
         });
     }
@@ -129,6 +162,7 @@ public final class Residents {
     public int activeCandidates() { return founders.active(); }
 
     public void tick(ServerLevel level, long grace, int retryTicks) {
+        guards.clear();
         for (int count = Math.min(BATCH, pending.size()); count > 0; count--) attach(first(pending), grace);
         if (runtime.tick() % retryTicks == 0) {
             founders.prune(level);
@@ -139,7 +173,7 @@ public final class Residents {
                 var owner = LocalSites.owner(runtime, level, villager.blockPosition(), grace);
                 if (owner.isPresent()) attach(new Arrival(villager, owner), grace);
                 else free.put(villager.getUUID(), villager);
-                if (free.containsKey(villager.getUUID())) founders.discover(level, villager.blockPosition(), visited);
+                if (villager instanceof Villager && free.containsKey(villager.getUUID())) founders.discover(level, villager.blockPosition(), visited);
             }
         }
         founders.tick(level, grace, (villager, row) -> {

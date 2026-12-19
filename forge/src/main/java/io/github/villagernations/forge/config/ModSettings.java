@@ -59,6 +59,10 @@ public final class ModSettings {
     }
 
     public void onConfig(ModConfigEvent event) {
+        if (event.getConfig().getSpec() == server) {
+            currentRules = event instanceof ModConfigEvent.Unloading ? ReputationRules.DEFAULT
+                : ReputationRules.parse(tiers.get(), trades.get(), gifts.get());
+        }
         if (event.getConfig().getSpec() == client && !(event instanceof ModConfigEvent.Unloading)
                 && clientSettings().logDiagnostics()) {
             LoggerFactory.getLogger(ModSettings.class).info("Villager Nations client configuration loaded");
@@ -67,7 +71,9 @@ public final class ModSettings {
 
     public int territoryTicks() { return territoryTicks.get(); }
     public boolean expansion() { return expansion.get(); }
-    public ReputationRules reputation() { return ReputationRules.parse(tiers.get(), trades.get(), gifts.get()); }
+    private volatile ReputationRules currentRules = ReputationRules.DEFAULT;
+
+    public ReputationRules reputation() { return currentRules; }
     public int graceTicks() { return grace.get(); }
     public int retryTicks() { return retry.get(); }
 

@@ -40,6 +40,7 @@
   "message.villagernations.active": "Active",
   "message.villagernations.abandoned": "Abandoned",
   "message.villagernations.destroyed": "Destroyed",
+  "message.villagernations.defenders": "Guards %1$s (%2$s loaded). Village iron golems %3$s.",
   "message.villagernations.census": "%1$s. Population %2$s. Loaded %3$s, unloaded %4$s, unknown %5$s. Includes %6$s zombie villagers.",
   "config.villagernations.grace_ticks": "Release delay in ticks",
   "config.villagernations.grace_ticks.tooltip": "Ticks after the last confirmed death until the site stops blocking new settlements (0–2400000).",
