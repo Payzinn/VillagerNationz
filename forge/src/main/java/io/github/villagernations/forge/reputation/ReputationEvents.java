@@ -3,6 +3,7 @@ package io.github.villagernations.forge.reputation;
 import io.github.villagernations.api.model.*;
 import io.github.villagernations.core.application.WorldRuntime;
 import io.github.villagernations.core.domain.Reputation.*;
+import io.github.villagernations.forge.population.LocalSites;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Function;
@@ -90,13 +91,13 @@ public final class ReputationEvents {
         });
     }
 
-    public void victory(MobEffectEvent.Added event) {
+    public void victory(MobEffectEvent.Added event, long grace) {
         if (event.getEntity() instanceof ServerPlayer p && event.getEffectInstance().getEffect() == MobEffects.HERO_OF_THE_VILLAGE) {
-            rewardHero(p, p.serverLevel().getRaidAt(p.blockPosition()));
+            rewardHero(p, p.serverLevel().getRaidAt(p.blockPosition()), grace);
         }
     }
 
-    public void rewardHero(ServerPlayer p, Raid raid) {
+    public void rewardHero(ServerPlayer p, Raid raid, long grace) {
         if (raid == null || !raid.isVictory()) return;
         var heroes = raid.save(new CompoundTag()).getList("HeroesOfTheVillage", Tag.TAG_INT_ARRAY);
         if (!heroes.contains(NbtUtils.createUUID(p.getUUID()))) return;
@@ -105,7 +106,9 @@ public final class ReputationEvents {
         var api = runtime.queries();
         var centers = api.centeredIn(key);
         if (centers.size() > 1) return;
-        var village = centers.isEmpty() ? api.owner(key).map(TerritoryView::owner) : Optional.of(centers.get(0).id());
+        var village = centers.isEmpty()
+            ? api.owner(key).map(TerritoryView::owner).or(() -> LocalSites.raidVillage(runtime, p.serverLevel(), pos, grace))
+            : Optional.of(centers.get(0).id());
         village.ifPresent(id -> record(p, id, Cause.RAID, Integer.toString(raid.getId())));
     }
 

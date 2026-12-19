@@ -7,6 +7,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.trading.MerchantOffer;
+import net.minecraftforge.fml.util.thread.EffectiveSide;
 
 /** Forge opens the menu after vanilla gossip and Hero discounts, before sending the offers. */
 public final class TradePrices {
@@ -44,7 +45,9 @@ public final class TradePrices {
 
         @Override public CompoundTag createTag() {
             var saved = super.createTag();
-            if (active) saved.putInt("specialPrice", 0);
+            // The integrated client copies the live packet via NBT on its own thread.
+            // Only the logical server is saving a villager, so keep the quote in the client copy.
+            if (active && EffectiveSide.get().isServer()) saved.putInt("specialPrice", 0);
             return saved;
         }
 

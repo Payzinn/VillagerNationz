@@ -12,7 +12,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 /** Loaded structural evidence, never nearest-center ownership. */
-final class LocalSites {
+public final class LocalSites {
     static final int RADIUS = 16;
     private static final int CLEARANCE = RADIUS * 2;
 
@@ -43,6 +43,16 @@ final class LocalSites {
             }
         }
         return unresolved;
+    }
+
+    /** Structural fallback for a raid whose POI center has neither a settlement center nor a claim. */
+    public static Optional<SettlementId> raidVillage(WorldRuntime runtime, ServerLevel level, BlockPos pos, long grace) {
+        if (level.dimension() != Level.OVERWORLD) return Optional.empty();
+        var chunk = loaded(level, pos);
+        if (chunk == null) return Optional.empty();
+        var matches = new HashSet<SettlementId>();
+        if (evidence(runtime, level, chunk, grace, matches) || matches.size() != 1) return Optional.empty();
+        return matches.stream().findFirst();
     }
 
     static Optional<SettlementId> owner(WorldRuntime runtime, ServerLevel level, BlockPos pos, long grace) {

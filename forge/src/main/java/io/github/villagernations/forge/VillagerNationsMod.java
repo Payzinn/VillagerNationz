@@ -124,7 +124,7 @@ public final class VillagerNationsMod {
             if (event.getEntity() instanceof ServerPlayer p) sessions.reputation(p.server).ifPresent(r -> r.trade(event));
         });
         bus.addListener((MobEffectEvent.Added event) -> {
-            if (event.getEntity() instanceof ServerPlayer p) sessions.reputation(p.server).ifPresent(r -> r.victory(event));
+            if (event.getEntity() instanceof ServerPlayer p) sessions.reputation(p.server).ifPresent(r -> r.victory(event, settings.graceTicks()));
         });
         bus.addListener((TickEvent.ServerTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END) {

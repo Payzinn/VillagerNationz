@@ -10,9 +10,12 @@ import io.github.villagernations.forge.persistence.RegistryData;
 import io.github.villagernations.forge.reputation.*;
 import io.netty.buffer.Unpooled;
 import java.util.*;
+import java.util.concurrent.*;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.*;
@@ -23,11 +26,14 @@ import net.minecraft.world.entity.raid.Raid;
 import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.trading.*;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.entity.living.*;
 import net.minecraftforge.event.entity.player.*;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.util.thread.SidedThreadGroups;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -132,6 +138,36 @@ public final class ReputationGameTests {
             h.assertTrue(current.getCostA().getCount() == 20, "Price leaked after close");
         }
         v.discard();
+        h.succeed();
+    }
+
+    @GameTest(template = ROOM)
+    public static void integratedPriceCopy(GameTestHelper h) {
+        var seller = h.spawn(EntityType.VILLAGER, 2, 2, 2);
+        var buyer = h.makeMockPlayer();
+        var offers = new MerchantOffers();
+        offers.add(offer(20));
+        seller.setOffers(offers);
+        seller.setTradingPlayer(buyer);
+        TradePrices.apply(seller, buyer, Standing.Status.FRIENDLY);
+        // Local connections pass the packet object directly. The client listener copies its offers via NBT.
+        var packet = new ClientboundMerchantOffersPacket(1, offers, 1, 0, true, true);
+        var quote = new FutureTask<>(() ->
+            new MerchantOffers(packet.getOffers().createTag()).get(0).getCostA().getCount());
+        new Thread(SidedThreadGroups.CLIENT, quote, "Local offer copy").start();
+        try {
+            h.assertTrue(quote.get(5, TimeUnit.SECONDS) == 18, "Local client lost the server discount");
+            h.assertTrue(new MerchantOffers(offers.createTag()).get(0).getCostA().getCount() == 20,
+                "Local client quote leaked into the save");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
+        } catch (ExecutionException | TimeoutException failure) {
+            throw new IllegalStateException(failure);
+        } finally {
+            seller.setTradingPlayer(null);
+            seller.discard();
+        }
         h.succeed();
     }
 
@@ -312,6 +348,52 @@ public final class ReputationGameTests {
     }
 
     @GameTest(template = ROOM)
+    public static void raidOutsideClaim(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new net.minecraft.core.BlockPos(2, 2, 2));
+        var chunk = level.getChunkAt(pos);
+        var previous = new HashMap<>(chunk.getAllReferences());
+        var type = level.registryAccess().registryOrThrow(Registries.STRUCTURE)
+            .getOrThrow(BuiltinStructures.VILLAGE_PLAINS);
+        var player = player(h, 8);
+        var start = new ChunkPos(chunk.getPos().x + 1, chunk.getPos().z);
+        var other = new ChunkPos(start.x + 1, start.z);
+        try (var runtime = new WorldRuntime(new RegistryData(), () -> 1, UUID::randomUUID)) {
+            var events = new ReputationEvents(runtime, id -> player.getUUID().equals(id) ? player : null);
+            var village = runtime.observe(site(start)).orElseThrow().id();
+            var pair = new Pair(new PlayerId(player.getUUID()), village);
+            var raid = new Raid(6, level, pos);
+            raid.addHeroOfTheVillage(player);
+            var tag = raid.save(new CompoundTag());
+            tag.putString("Status", "victory");
+            var victory = new Raid(level, tag);
+            chunk.setAllReferences(Map.of());
+            events.rewardHero(player, victory, 200);
+            h.assertTrue(score(runtime, pair) == 0, "Raid credited by proximity alone");
+            chunk.addReferenceForStructure(type, start.toLong());
+            chunk.addReferenceForStructure(type, other.toLong());
+            events.rewardHero(player, victory, 200);
+            h.assertTrue(score(runtime, pair) == 0, "Unknown village reference ignored");
+            var second = runtime.observe(site(other)).orElseThrow().id();
+            events.rewardHero(player, victory, 200);
+            h.assertTrue(score(runtime, pair) == 0 && score(runtime, new Pair(pair.player(), second)) == 0,
+                "Ambiguous raid credited");
+            chunk.getReferencesForStructure(type).remove(other.toLong());
+            events.rewardHero(player, victory, 200);
+            events.rewardHero(player, victory, 200);
+            h.assertTrue(score(runtime, pair) == 25, "Winning hero missed outside the claimed center chunk");
+        } finally {
+            chunk.setAllReferences(previous);
+        }
+        h.succeed();
+    }
+
+    private static VillageSite site(ChunkPos pos) {
+        return new VillageSite(new ChunkKey("minecraft:overworld", pos.x, pos.z),
+            "minecraft:village_plains", pos.getMiddleBlockX(), 64, pos.getMiddleBlockZ());
+    }
+
+    @GameTest(template = ROOM)
     public static void attributionAndDonation(GameTestHelper h) {
         var p = player(h, 3);
         long[] clock = {1};
@@ -359,11 +441,11 @@ public final class ReputationGameTests {
                 p.closeContainer();
                 var raid = new Raid(5, h.getLevel(), new net.minecraft.core.BlockPos(8, 64, 8));
                 raid.addHeroOfTheVillage(p);
-                events.rewardHero(p, raid);
+                events.rewardHero(p, raid, 200);
                 h.assertTrue(score(runtime, key) == -40, "Unfinished raid rewarded");
                 var nbt = raid.save(new CompoundTag());
                 nbt.putString("Status", "victory");
-                events.rewardHero(p, new Raid(h.getLevel(), nbt));
+                events.rewardHero(p, new Raid(h.getLevel(), nbt), 200);
                 h.assertTrue(score(runtime, key) == -15, "Winning defender missed");
                 var zombie = h.spawn(EntityType.ZOMBIE_VILLAGER, 4, 2, 4);
                 var cure = new CompoundTag();
