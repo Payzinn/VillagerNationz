@@ -10,6 +10,8 @@ import io.github.villagernations.api.model.PopulationView;
 import io.github.villagernations.api.model.PlayerId;
 import io.github.villagernations.api.model.Standing;
 import io.github.villagernations.api.model.TerritoryView;
+import io.github.villagernations.api.model.DiplomaticRelationView;
+import io.github.villagernations.api.model.Personality;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -30,6 +32,14 @@ public interface VillagerNationsApi {
 
     /** Empty for an unknown settlement. An unseen player has zero points. */
     Optional<Standing> reputation(PlayerId player, SettlementId settlement);
+
+    /** Empty for missing centers. Registered strangers have status UNKNOWN. */
+    Optional<DiplomaticRelationView> relation(SettlementId first, SettlementId second);
+
+    /** Direct active allies in stable UUID order. */
+    List<SettlementId> allies(SettlementId id);
+
+    Optional<Personality> personality(SettlementId id);
 
     /** Logical identity, including confirmed deaths. */
     Optional<NpcView> npc(NpcId id);

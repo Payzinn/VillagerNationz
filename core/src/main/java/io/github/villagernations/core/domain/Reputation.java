@@ -36,27 +36,83 @@ public final class Reputation {
     }
 
     public record Entry(int score, long tick, int trades, int gifts, boolean cured, boolean defended,
-                        Set<UUID> events) {
+                        Set<UUID> events, int remainder) {
+        public Entry(int score, long tick, int trades, int gifts, boolean cured, boolean defended, Set<UUID> events) {
+            this(score, tick, trades, gifts, cured, defended, events, 0);
+        }
+
         public Entry {
             events = Set.copyOf(events);
             if (score < -100 || score > 100 || tick < 0 || trades < 0 || trades > 100
-                    || gifts < 0 || gifts > 100 || events.isEmpty()) {
+                    || gifts < 0 || gifts > 100 || events.isEmpty() || remainder < -99 || remainder > 99
+                    || score == 100 && remainder > 0 || score == -100 && remainder < 0) {
                 throw new IllegalArgumentException("Invalid reputation entry");
             }
         }
     }
 
     private final Map<Pair, Entry> entries = new LinkedHashMap<>();
+    private final Map<SettlementId, List<PlayerId>> players = new HashMap<>();
+    private final Map<Pair, Integer> offsets = new HashMap<>();
     private long sequence;
 
+    private void index(Pair pair) {
+        var list = players.computeIfAbsent(pair.settlement(), id -> new ArrayList<>());
+        offsets.put(pair, list.size());
+        list.add(pair.player());
+    }
+
+    int count(SettlementId id) { return players.getOrDefault(id, List.of()).size(); }
+    int offset(Pair pair) { return offsets.getOrDefault(pair, Integer.MAX_VALUE); }
+    PlayerId player(SettlementId id, int index) { return players.get(id).get(index); }
+
+    long lastTick(Pair pair) {
+        var row = entries.get(pair);
+        return row == null ? 0 : row.tick();
+    }
+
+    int score(Pair pair) {
+        var row = entries.get(pair);
+        return row == null ? 0 : row.score();
+    }
+
+    /** Apply signed hundredths once. No direct action, quota consumption or further distribution. */
+    void receive(Pair pair, int hundredths, long now, UUID token) {
+        if (hundredths == 0) return;
+        var old = entries.get(pair);
+        if (old != null && (old.tick() > now || old.tick() == now && old.events().contains(token))) return;
+        int before = score(pair);
+        // A capped whole score can still have an inward fraction. Cancel it before clipping.
+        int residual = old == null ? 0 : old.remainder();
+        if (residual == 0 && (before == 100 && hundredths > 0 || before == -100 && hundredths < 0)) return;
+        int sum = hundredths + residual;
+        int points = Math.max(-100, Math.min(100, before + sum / 100));
+        boolean sameDay = old != null && now / DAY == old.tick() / DAY;
+        var ids = new HashSet<UUID>();
+        if (old != null && old.tick() == now) ids.addAll(old.events());
+        ids.add(token);
+        var next = new Entry(points, now, sameDay ? old.trades() : 0, sameDay ? old.gifts() : 0,
+            sameDay && old.cured(), sameDay && old.defended(), ids, carry(points, sum % 100));
+        sequence = Math.incrementExact(sequence);
+        if (old == null) index(pair);
+        entries.put(pair, next);
+    }
+
+    private static int carry(int score, int remainder) {
+        if (score == 100 && remainder > 0 || score == -100 && remainder < 0) return 0;
+        return remainder;
+    }
+
     public long sequence() { return sequence; }
-    public Map<Pair, Entry> snapshot() { return Map.copyOf(entries); }
+    public Map<Pair, Entry> snapshot() { return Collections.unmodifiableMap(new LinkedHashMap<>(entries)); }
 
     public void restore(long serial, Map<Pair, Entry> saved) {
         if (sequence != 0 || serial < saved.size() || (saved.isEmpty() && serial != 0)) {
             throw new IllegalArgumentException("Invalid reputation sequence");
         }
-        entries.putAll(Map.copyOf(saved));
+        // Row order is part of the persisted cursor of an in-progress treaty.
+        entries.putAll(saved);
+        saved.keySet().forEach(this::index);
         sequence = serial;
     }
 
@@ -103,7 +159,9 @@ public final class Reputation {
         if (old != null && old.tick() == now) ids.addAll(old.events());
         ids.add(action.id());
         sequence = Math.incrementExact(sequence);
-        entries.put(key, new Entry(after, now, trades, gifts, cured, defended, ids));
+        if (old == null) index(key);
+        entries.put(key, new Entry(after, now, trades, gifts, cured, defended, ids,
+            carry(after, old == null ? 0 : old.remainder())));
         return Optional.of(new Changed(sequence, action, settlementName, before, after));
     }
 }

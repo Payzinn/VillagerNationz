@@ -8,6 +8,9 @@ import io.github.villagernations.core.domain.VillageSite;
 import io.github.villagernations.core.domain.Population;
 import io.github.villagernations.core.domain.Founding;
 import io.github.villagernations.core.domain.Reputation;
+import io.github.villagernations.core.domain.Diplomacy;
+import io.github.villagernations.core.domain.DiplomacyRules;
+import io.github.villagernations.core.domain.DiplomaticEvent;
 import io.github.villagernations.core.domain.ReputationRules;
 import io.github.villagernations.core.domain.Territories;
 import java.util.function.BooleanSupplier;
@@ -28,6 +31,15 @@ import java.util.random.RandomGenerator;
 public final class WorldRuntime implements AutoCloseable {
     private final Thread owner = Thread.currentThread();
     private final VillagerNationsApi queries = new VillagerNationsApi() {
+        public Optional<DiplomaticRelationView> relation(SettlementId a, SettlementId b) {
+            return registry().diplomacy().relation(a, b, WorldRuntime.this::active);
+        }
+        public List<SettlementId> allies(SettlementId id) {
+            return registry().diplomacy().allies(id, WorldRuntime.this::active);
+        }
+        public Optional<Personality> personality(SettlementId id) {
+            return registry().diplomacy().personality(id);
+        }
         public Optional<Standing> reputation(PlayerId player, SettlementId id) {
             var pair = new Reputation.Pair(player, id);
             return settlement(id).map(v -> registry().reputation().view(pair, rules.get()));
@@ -48,6 +60,9 @@ public final class WorldRuntime implements AutoCloseable {
     private final Consumer<SettlementRegistered> events;
     private final Supplier<ReputationRules> rules;
     private final Consumer<Reputation.Changed> changes;
+    private Supplier<DiplomacyRules> politics = () -> DiplomacyRules.DEFAULT;
+    private LongSupplier grace = () -> 24000L;
+    private Consumer<DiplomaticEvent> diplomaticEvents = ignored -> {};
     private WorldRepository repository;
     private boolean debug;
 
@@ -96,13 +111,42 @@ public final class WorldRuntime implements AutoCloseable {
         return repository.population();
     }
 
+    private boolean active(SettlementId id) {
+        return populationStore().census(id).status(tick(), grace.getAsLong()) != PopulationView.Status.DESTROYED;
+    }
+
+    public void configureDiplomacy(Supplier<DiplomacyRules> policy, LongSupplier graceTicks,
+                                    Consumer<DiplomaticEvent> history) {
+        checkActive();
+        politics = Objects.requireNonNull(policy);
+        grace = Objects.requireNonNull(graceTicks);
+        diplomaticEvents = Objects.requireNonNull(history);
+    }
+
+    public Diplomacy.Diagnostics diplomacyStats() { return registry().diplomacy().diagnostics(); }
+    public long nextDiplomacy(SettlementId id) { return registry().diplomacy().schedule(id).due(); }
+
+    public int updateDiplomacy(BooleanSupplier timeLeft) {
+        var graph = registry().diplomacy();
+        long now = tick();
+        if (!graph.ready(now)) return 0;
+        var committed = new java.util.ArrayList<DiplomaticEvent>();
+        int work = graph.tick(now, politics.get(), populationStore(), this::active, committed::add, timeLeft);
+        if (work > 0) repository.markChanged();
+        committed.forEach(diplomaticEvents);
+        return work;
+    }
+
     /** Only the authoritative adapter submits actions. There is no client write API. */
     public Optional<Reputation.Changed> record(Reputation.Action action) {
         var state = registry();
+        if (action.tick() != tick() || state.find(action.pair().settlement()).isEmpty()) return Optional.empty();
+        if (state.diplomacy().beforeAction(action.pair().player())) repository.markChanged();
         var change = state.find(action.pair().settlement()).flatMap(v ->
             state.reputation().apply(action, tick(), rules.get(), v.name()));
         change.ifPresent(value -> {
             repository.markChanged();
+            state.diplomacy().distribute(value, politics.get(), this::active);
             changes.accept(value);
         });
         return change;

@@ -11,6 +11,7 @@ import java.util.function.Predicate;
 public final class Population {
     private static final class Census {
         final Set<NpcId> members = new LinkedHashSet<>();
+        final NavigableSet<NpcId> envoys = new TreeSet<>(Comparator.comparing(NpcId::value));
         boolean trackedFromFounding;
         int recorded;
         int loaded;
@@ -26,6 +27,10 @@ public final class Population {
             if (row.form() == Form.IRON_GOLEM) {
                 golems += delta;
                 return;
+            }
+            if (row.form() == Form.VILLAGER && row.presence() != Presence.UNKNOWN) {
+                if (delta > 0) envoys.add(row.id());
+                else envoys.remove(row.id());
             }
             if (row.form() == Form.GUARD) {
                 guards += delta;
@@ -68,6 +73,12 @@ public final class Population {
     public PopulationView census(SettlementId id) {
         var group = groups.get(Objects.requireNonNull(id));
         return group == null ? new PopulationView(0, 0, 0, 0, OptionalLong.empty()) : group.view();
+    }
+
+    /** One existing villager can represent its settlement in an abstract mission. */
+    public Optional<NpcId> envoy(SettlementId id) {
+        var group = groups.get(id);
+        return group == null || group.envoys.isEmpty() ? Optional.empty() : Optional.of(group.envoys.first());
     }
 
     public List<NpcId> members(SettlementId id) {

@@ -45,7 +45,7 @@ public final class Territories {
         Estate(SettlementDetails details) {
             center = details.centerChunk();
             structureStart = details.origin() == SettlementDetails.Origin.ARTIFICIAL ? center : details.start();
-            drive = Math.floorMod(details.personalitySeed(), 101);
+            drive = Politics.traits(details.personalitySeed()).expansionism();
             due = details.foundedAtTick();
         }
 
@@ -93,6 +93,16 @@ public final class Territories {
     public List<ChunkKey> land(SettlementId id) {
         var e = estates.get(Objects.requireNonNull(id));
         return e == null ? List.of() : List.copyOf(e.land);
+    }
+
+    /** At most four indexed probes per owned chunk. No terrain queries. */
+    public boolean adjacent(SettlementId first, SettlementId second) {
+        var estate = estates.get(first);
+        if (estate == null) return false;
+        for (var key : estate.land) {
+            for (var neighbor : neighbors(key)) if (second.equals(owners.get(neighbor))) return true;
+        }
+        return false;
     }
 
     private static ChunkKey offset(ChunkKey key, int x, int z) {

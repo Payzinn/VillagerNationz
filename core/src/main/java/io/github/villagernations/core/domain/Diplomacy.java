@@ -1,0 +1,426 @@
+package io.github.villagernations.core.domain;
+
+import io.github.villagernations.api.model.*;
+import io.github.villagernations.api.model.DiplomaticRelationView.Status;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.function.*;
+import static io.github.villagernations.core.domain.ContactIndex.ORDER;
+import static io.github.villagernations.core.domain.DiplomaticEvent.Kind;
+
+/** World-local sparse graph. Only the smaller UUID owns an edge and schedules its decisions. */
+public final class Diplomacy {
+    public static final int ALLY_LIMIT = 8;
+    public static final int BATCH = 32;
+    private static final int RELATIONS_PER_CYCLE = 8;
+    private static final int ENEMIES_PER_STEP = 16;
+
+    public record Scan(int cell, Optional<SettlementId> after) {
+        static final Scan START = new Scan(0, Optional.empty());
+        boolean done() { return cell == ContactIndex.CELLS; }
+        public Scan {
+            if (cell < 0 || cell > ContactIndex.CELLS || cell == ContactIndex.CELLS && after.isPresent()) {
+                throw new IllegalArgumentException("Invalid contact cursor");
+            }
+        }
+    }
+
+    public record Schedule(long due, int round, int radius, Scan scan, Scan mission,
+                           Optional<SettlementId> last, int reviewed, Optional<SettlementId> enemy) {
+        public Schedule {
+            if (due < 0 || round < 0 || radius < 0 || radius > DiplomacyRules.MAX_RADIUS
+                    || reviewed < 0 || reviewed >= RELATIONS_PER_CYCLE) {
+                throw new IllegalArgumentException("Invalid diplomatic schedule");
+            }
+        }
+    }
+
+    public record Link(int score, boolean allied, boolean converged, int refusals, long unlock) {
+        static final Link NEW = new Link(0, false, false, 0, 0);
+        public Status status() { return Politics.status(score, allied); }
+        public Link {
+            if (score < -100 || score > 100 || allied && !converged || refusals < 0 || refusals > 8 || unlock < 0) {
+                throw new IllegalArgumentException("Invalid diplomatic link");
+            }
+        }
+    }
+
+    public record Pending(SettlementId first, SettlementId second, long tick, UUID token,
+                          int left, int right, int cursor, Set<PlayerId> advanced) {
+        public Pending {
+            advanced = Set.copyOf(advanced);
+            if (tick < 0 || ORDER.compare(first, second) >= 0
+                    || left < 0 || right < 0 || cursor < 0 || cursor > Math.addExact(left, right)) {
+                throw new IllegalArgumentException("Invalid alignment cursor");
+            }
+        }
+    }
+
+    public record Totals(long sequence, long contacts, long decisions, long formed, long refused, long broken) {
+        public Totals {
+            if (contacts < 0 || formed < 0 || refused < 0 || broken < 0 || broken > formed
+                    || decisions < 0 || sequence < 0 || sequence < Math.addExact(Math.addExact(contacts, formed),
+                    Math.addExact(refused, broken))) throw new IllegalArgumentException("Invalid diplomacy counters");
+        }
+    }
+    public record Diagnostics(Totals totals, int queued, long next, boolean aligning) {}
+
+    private static final class Node {
+        final SettlementId id;
+        final String name;
+        final SettlementDetails site;
+        final Personality traits;
+        final NavigableMap<SettlementId, Link> links = new TreeMap<>(ORDER);
+        final NavigableSet<SettlementId> allies = new TreeSet<>(ORDER);
+        final NavigableSet<SettlementId> enemies = new TreeSet<>(ORDER);
+        long due;
+        int round, radius, reviewed;
+        Scan scan = Scan.START, mission = Scan.START;
+        SettlementId last, enemy;
+
+        Node(SettlementView view, SettlementDetails site) {
+            id = view.id();
+            name = view.name();
+            this.site = site;
+            traits = Politics.traits(site.personalitySeed());
+            due = site.foundedAtTick();
+        }
+
+        Schedule save() {
+            return new Schedule(due, round, radius, scan, mission, Optional.ofNullable(last),
+                reviewed, Optional.ofNullable(enemy));
+        }
+
+        void restore(Schedule row) {
+            due = row.due;
+            round = row.round;
+            radius = row.radius;
+            scan = row.scan;
+            mission = row.mission;
+            last = row.last.orElse(null);
+            reviewed = row.reviewed;
+            enemy = row.enemy.orElse(null);
+        }
+
+        SimulationScheduler.Task task() { return new SimulationScheduler.Task(due, id, round); }
+
+        void next(int interval, long now) {
+            // Keep the original phase. On a missed deadline skip whole intervals, never replay a backlog.
+            due = Math.addExact(now, interval - (now - due) % interval);
+            round = reviewed = 0;
+            enemy = null;
+        }
+    }
+
+    private final SettlementRegistry registry;
+    private final Map<SettlementId, Node> nodes = new HashMap<>();
+    private final ContactIndex contacts = new ContactIndex();
+    private SimulationScheduler queue = new SimulationScheduler();
+    private long sequence, known, decisions, formed, refused, broken;
+    private AllianceAlignment alignment;
+
+    Diplomacy(SettlementRegistry registry) { this.registry = registry; }
+
+    void register(SettlementView view, SettlementDetails details) {
+        var node = new Node(view, details);
+        nodes.put(node.id, node);
+        contacts.add(details, node.id);
+        queue.schedule(node.task());
+    }
+
+    public boolean ready(long now) { return alignment != null || queue.next() <= now; }
+
+    public Diagnostics diagnostics() {
+        return new Diagnostics(new Totals(sequence, known, decisions, formed, refused, broken),
+            queue.size(), queue.next(), alignment != null);
+    }
+
+    public Optional<Pending> pending() { return Optional.ofNullable(alignment).map(AllianceAlignment::save); }
+    public Schedule schedule(SettlementId id) { return require(id).save(); }
+    public Optional<Personality> personality(SettlementId id) {
+        return Optional.ofNullable(nodes.get(id)).map(n -> n.traits);
+    }
+
+    private Node require(SettlementId id) {
+        var node = nodes.get(id);
+        if (node == null) throw new IllegalArgumentException("Missing settlement center");
+        return node;
+    }
+
+    public Optional<DiplomaticRelationView> relation(SettlementId a, SettlementId b, Predicate<SettlementId> active) {
+        int order = ORDER.compare(a, b);
+        if (order == 0) throw new IllegalArgumentException("Self relation");
+        if (!nodes.containsKey(a) || !nodes.containsKey(b)) return Optional.empty();
+        var first = order < 0 ? a : b;
+        var second = order < 0 ? b : a;
+        var link = active.test(first) && active.test(second) ? require(first).links.get(second) : null;
+        return Optional.of(link == null ? new DiplomaticRelationView(first, second, Status.UNKNOWN)
+            : new DiplomaticRelationView(first, second, link.status(), link.score));
+    }
+
+    public List<SettlementId> allies(SettlementId id, Predicate<SettlementId> active) {
+        var node = nodes.get(id);
+        return node == null || !active.test(id) ? List.of() : node.allies.stream().filter(active).toList();
+    }
+
+    public void visitLinks(SettlementId id, BiConsumer<SettlementId, Link> visitor) {
+        require(id).links.forEach(visitor);
+    }
+
+    public int linkCount(SettlementId id) { return require(id).links.size(); }
+
+    public void restoreLink(SettlementId first, SettlementId second, Link link) {
+        var a = require(first);
+        var b = require(second);
+        if (ORDER.compare(first, second) >= 0 || a.links.containsKey(second)
+                || !a.site.start().dimensionId().equals(b.site.start().dimensionId())) {
+            throw new IllegalArgumentException("Noncanonical or duplicate relation");
+        }
+        put(a, b, link);
+        known++;
+    }
+
+    public void restore(Map<SettlementId, Schedule> schedules, Totals totals, Optional<Pending> pending) {
+        if (!schedules.keySet().equals(nodes.keySet()) || known != totals.contacts
+                || nodes.values().stream().mapToLong(n -> n.allies.size()).sum() != 2 * (totals.formed - totals.broken)) {
+            throw new IllegalArgumentException("Inconsistent diplomacy graph");
+        }
+        queue = new SimulationScheduler();
+        schedules.forEach((id, row) -> {
+            var node = require(id);
+            row.enemy.ifPresent(this::require);
+            if (!contacts.matches(node.site, row.scan) || !contacts.matches(node.site, row.mission)
+                    || row.round == Integer.MAX_VALUE || row.due < node.site.foundedAtTick()
+                    || row.last.isPresent() && !node.links.containsKey(row.last.get())) {
+                throw new IllegalArgumentException("Invalid political cursor");
+            }
+            node.restore(row);
+            queue.schedule(node.task());
+        });
+        sequence = totals.sequence;
+        decisions = totals.decisions;
+        formed = totals.formed;
+        refused = totals.refused;
+        broken = totals.broken;
+        pending.ifPresent(row -> {
+            var link = require(row.first).links.get(row.second);
+            if (link == null || !link.allied || !eventId(sequence).equals(row.token)) {
+                throw new IllegalArgumentException("Orphan alliance alignment");
+            }
+            alignment = new AllianceAlignment(row, registry.reputation());
+        });
+    }
+
+    private static void put(Node a, Node b, Link link) {
+        var old = a.links.put(b.id, link);
+        if (link.allied) {
+            a.allies.add(b.id);
+            b.allies.add(a.id);
+            if (a.allies.size() > ALLY_LIMIT || b.allies.size() > ALLY_LIMIT) {
+                throw new IllegalArgumentException("Too many active treaties");
+            }
+        } else if (old != null && old.allied) {
+            a.allies.remove(b.id);
+            b.allies.remove(a.id);
+        }
+        if (link.status() == Status.HOSTILE) {
+            a.enemies.add(b.id);
+            b.enemies.add(a.id);
+        } else if (old != null && old.status() == Status.HOSTILE) {
+            a.enemies.remove(b.id);
+            b.enemies.remove(a.id);
+        }
+    }
+
+    private UUID eventId(long number) {
+        return UUID.nameUUIDFromBytes((registry.worldId() + "/diplomacy/" + number).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private DiplomaticEvent event(Node a, Node b, long tick, Kind kind, Status before, Status after,
+                                  NpcId envoy, SettlementId initiator) {
+        sequence = Math.incrementExact(sequence);
+        return new DiplomaticEvent(eventId(sequence), sequence, tick, kind, a.id, a.name, b.id, b.name,
+            before, after, Optional.ofNullable(envoy), Optional.ofNullable(initiator));
+    }
+
+    public boolean beforeAction(PlayerId player) {
+        return alignment != null && alignment.beforeAction(registry.reputation(), player);
+    }
+
+    public void distribute(Reputation.Changed change, DiplomacyRules rules, Predicate<SettlementId> active) {
+        var source = change.action();
+        for (var ally : allies(source.pair().settlement(), active)) {
+            int units = (change.after() - change.before()) * rules.transferPercent(OptionalInt.empty());
+            var pair = new Reputation.Pair(source.pair().player(), ally);
+            registry.reputation().receive(pair, units, source.tick(), source.id());
+        }
+    }
+
+    private static double distance(Node a, Node b) {
+        return Math.hypot((double) a.site.x() - b.site.x(), (double) a.site.z() - b.site.z());
+    }
+
+    private boolean meet(Node from, Node to, NpcId envoy, Consumer<DiplomaticEvent> events) {
+        var a = ORDER.compare(from.id, to.id) < 0 ? from : to;
+        var b = a == from ? to : from;
+        if (a.links.containsKey(b.id)) return false;
+        put(a, b, Link.NEW);
+        known++;
+        events.accept(event(a, b, from.due, Kind.CONTACT, Status.UNKNOWN, Status.NEUTRAL, envoy,
+            envoy == null ? null : from.id));
+        return true;
+    }
+
+    private void discover(Node node, Predicate<SettlementId> active, Consumer<DiplomaticEvent> events) {
+        node.scan = contacts.advance(node.site, node.scan, id -> {
+            var other = require(id);
+            if (!id.equals(node.id) && other.site.foundedAtTick() <= node.due
+                    && distance(node, other) <= node.radius && active.test(id)) {
+                meet(node, other, null, events);
+            }
+            return false;
+        });
+    }
+
+    private void mission(Node node, Population population, DiplomacyRules rules,
+                         Predicate<SettlementId> active, Consumer<DiplomaticEvent> events) {
+        var envoy = population.envoy(node.id);
+        if (envoy.isEmpty()) return;
+        var random = new SplittableRandom(Politics.seed(node.id, node.id, node.due));
+        int chance = Math.max(1, Math.min(99, rules.mission() + (node.traits.openness() - node.traits.caution()) / 4));
+        if (random.nextInt(100) >= chance) return;
+        node.mission = contacts.advance(node.site, node.mission.done() ? Scan.START : node.mission, id -> {
+            var other = require(id);
+            double distance = distance(node, other);
+            return distance > node.radius && distance <= 2 * node.radius && other.site.foundedAtTick() <= node.due
+                && active.test(id) && meet(node, other, envoy.get(), events);
+        });
+    }
+
+    private void decide(Node a, Node b, Link old, boolean enemy, DiplomacyRules rules,
+                        Consumer<DiplomaticEvent> events) {
+        var context = new Politics.Context(a.traits, b.traits, (int) distance(a, b),
+            registry.territories().adjacent(a.id, b.id), enemy, old.score, old.allied, old.refusals, old.converged && !old.allied);
+        var decision = Politics.decide(context, rules, Politics.seed(a.id, b.id, a.due), a.due >= old.unlock,
+            a.allies.size() < ALLY_LIMIT && b.allies.size() < ALLY_LIMIT);
+        decisions++;
+        boolean allied = old.allied;
+        int refusals = old.refusals;
+        long unlock = old.unlock;
+        Kind kind = Kind.STATUS;
+        switch (decision.result()) {
+            case FORMED -> {
+                kind = Kind.FORMED;
+                allied = true;
+                formed++;
+                refusals = 0;
+                unlock = a.due + (long) rules.treatyCycles() * rules.interval();
+            }
+            case BROKEN -> {
+                kind = Kind.BROKEN;
+                allied = false;
+                broken++;
+                unlock = a.due + (long) rules.treatyCycles() * rules.interval();
+            }
+            case REFUSED -> {
+                kind = Kind.REFUSED;
+                refused++;
+                refusals = Math.min(8, refusals + 1);
+                unlock = a.due + (long) (rules.refusalCycles() + refusals) * rules.interval();
+            }
+            case NONE -> { /* Drift alone can change a political status. */ }
+        }
+        var link = new Link(decision.score(), allied, old.converged || allied, refusals, unlock);
+        put(a, b, link);
+        if (kind == Kind.STATUS && link.status() == old.status()) return;
+        var initiator = kind == Kind.STATUS ? null : decision.firstProposes() ? a.id : b.id;
+        var committed = event(a, b, a.due, kind, old.status(), link.status(), null, initiator);
+        if (allied && !old.converged) {
+            var ledger = registry.reputation();
+            alignment = new AllianceAlignment(new Pending(a.id, b.id, a.due, committed.eventId(),
+                ledger.count(a.id), ledger.count(b.id), 0, Set.of()), ledger);
+        }
+        events.accept(committed);
+    }
+
+    private void retire(Node node, Consumer<DiplomaticEvent> events) {
+        // Historical scores and the one-time alignment latch survive the loss of a partner.
+        for (var id : List.copyOf(node.allies)) {
+            var a = ORDER.compare(node.id, id) < 0 ? node : require(id);
+            var b = a == node ? require(id) : node;
+            var old = a.links.get(b.id);
+            var link = new Link(old.score, false, true, old.refusals, old.unlock);
+            put(a, b, link);
+            broken++;
+            events.accept(event(a, b, node.due, Kind.BROKEN, Status.ALLIED, link.status(), null, null));
+        }
+    }
+
+    private void step(Node node, long now, DiplomacyRules rules, Population population,
+                      Predicate<SettlementId> active, Consumer<DiplomaticEvent> events) {
+        if (!active.test(node.id)) {
+            retire(node, events);
+            node.radius = 0;
+            node.next(rules.interval(), now);
+            return;
+        }
+        if (node.radius != rules.radius()) {
+            node.radius = rules.radius();
+            node.scan = node.mission = Scan.START;
+        }
+        if (!node.scan.done()) {
+            discover(node, active, events);
+            if (node.scan.done()) node.next(rules.interval(), now);
+            else node.round++;
+            return;
+        }
+        if (node.round++ == 0) mission(node, population, rules, active, events);
+        var entry = node.last == null ? node.links.firstEntry() : node.links.higherEntry(node.last);
+        if (entry == null) {
+            node.last = null;
+            node.next(rules.interval(), now);
+            return;
+        }
+        var other = require(entry.getKey());
+        if (active.test(other.id)) {
+            boolean common = false;
+            if (!other.enemies.isEmpty() && !node.enemies.isEmpty()) {
+                for (int i = 0; i < ENEMIES_PER_STEP; i++) {
+                    var id = node.enemy == null ? node.enemies.first() : node.enemies.higher(node.enemy);
+                    if (id == null) break;
+                    node.enemy = id;
+                    if (other.enemies.contains(id) && active.test(id)) {
+                        common = true;
+                        break;
+                    }
+                    if (i == ENEMIES_PER_STEP - 1) return;
+                }
+            }
+            decide(node, other, entry.getValue(), common, rules, events);
+        }
+        node.enemy = null;
+        node.last = other.id;
+        node.reviewed++;
+        if (node.links.higherKey(node.last) == null) node.last = null;
+        if (node.last == null || node.reviewed >= RELATIONS_PER_CYCLE) node.next(rules.interval(), now);
+    }
+
+    /** At most one appointment per settlement. Equal deadlines rotate by round, then by UUID. */
+    public int tick(long now, DiplomacyRules rules, Population population, Predicate<SettlementId> active,
+                    Consumer<DiplomaticEvent> events, BooleanSupplier timeLeft) {
+        int work = 0;
+        while (work < BATCH && (work == 0 || timeLeft.getAsBoolean())) {
+            if (alignment != null) {
+                if (alignment.step(registry.reputation())) alignment = null;
+            } else {
+                var task = queue.poll(now);
+                if (task == null) break;
+                var node = require(task.id());
+                step(node, now, rules, population, active, events);
+                queue.schedule(node.task());
+            }
+            work++;
+        }
+        return work;
+    }
+}

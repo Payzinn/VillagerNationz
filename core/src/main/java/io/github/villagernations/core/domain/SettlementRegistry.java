@@ -37,6 +37,10 @@ public final class SettlementRegistry {
     private final Territories territories = new Territories();
     private final Reputation reputation = new Reputation();
 
+    private final Diplomacy diplomacy = new Diplomacy(this);
+
+    public Diplomacy diplomacy() { return diplomacy; }
+
     public Reputation reputation() { return reputation; }
 
     public Territories territories() { return territories; }
@@ -60,6 +64,7 @@ public final class SettlementRegistry {
                 throw new IllegalArgumentException("Duplicate origin");
             }
             territories.register(view.id(), d, saved);
+            diplomacy.register(view, d);
             centers.computeIfAbsent(d.centerChunk(), key -> new ArrayList<>()).add(view);
             palette.computeIfAbsent(Region.of(d), key -> new HashSet<>()).add(d.rgb());
         });
