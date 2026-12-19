@@ -4,14 +4,20 @@ import java.util.OptionalLong;
 
 /** Unknown and converted members retain their place. Only confirmed deaths reduce the total. */
 public record PopulationView(int loaded, int unloaded, int unknown, int converted, OptionalLong emptySince,
-                             boolean trackedFromFounding) {
+                             boolean trackedFromFounding, int guards, int loadedGuards, int golems) {
+    public PopulationView(int loaded, int unloaded, int unknown, int converted, OptionalLong emptySince,
+                          boolean trackedFromFounding) {
+        this(loaded, unloaded, unknown, converted, emptySince, trackedFromFounding, 0, 0, 0);
+    }
+
     /** A snapshot without explicit coverage cannot establish abandonment. */
     public PopulationView(int loaded, int unloaded, int unknown, int converted, OptionalLong emptySince) {
         this(loaded, unloaded, unknown, converted, emptySince, false);
     }
 
     public PopulationView {
-        if (loaded < 0 || unloaded < 0 || unknown < 0 || converted < 0 || converted > loaded + unloaded + unknown
+        if (loadedGuards < 0 || loadedGuards > loaded || loadedGuards > guards || golems < 0
+                || guards + converted > loaded + unloaded + unknown || loaded < 0 || unloaded < 0 || unknown < 0 || converted < 0 || converted > loaded + unloaded + unknown
                 || (emptySince.isPresent() && (emptySince.getAsLong() < 0 || loaded + unloaded + unknown != 0))) {
             throw new IllegalArgumentException("Invalid census");
         }

@@ -7,7 +7,8 @@ public record Standing(ReputationView reputation, Status status) {
     public enum Status {
         SWORN_ENEMY, HOSTILE, DISTRUST, NEUTRAL, FRIENDLY, TRUSTED, RESPECTED;
 
-        public boolean tradingAllowed() { return this != SWORN_ENEMY && this != HOSTILE; }
+        public boolean hostile() { return this == SWORN_ENEMY || this == HOSTILE; }
+        public boolean tradingAllowed() { return !hostile(); }
     }
 
     public Standing {

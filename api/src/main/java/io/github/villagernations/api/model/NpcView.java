@@ -6,7 +6,7 @@ import java.util.UUID;
 
 /** Detached logical identity and latest known physical representation. */
 public record NpcView(NpcId id, UUID entityId, Optional<SettlementId> settlement, Form form, Presence presence) {
-    public enum Form { VILLAGER, ZOMBIE_VILLAGER }
+    public enum Form { VILLAGER, ZOMBIE_VILLAGER, GUARD, IRON_GOLEM }
     public enum Presence { LOADED, UNLOADED, UNKNOWN, DECEASED }
 
     public NpcView {

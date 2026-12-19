@@ -16,10 +16,21 @@ public final class Population {
         int loaded;
         int unknown;
         int converted;
+        int guards;
+        int loadedGuards;
+        int golems;
         OptionalLong emptySince = OptionalLong.empty();
 
         void update(NpcView row, int delta) {
             if (row.presence() == Presence.DECEASED) return;
+            if (row.form() == Form.IRON_GOLEM) {
+                golems += delta;
+                return;
+            }
+            if (row.form() == Form.GUARD) {
+                guards += delta;
+                if (row.presence() == Presence.LOADED) loadedGuards += delta;
+            }
             if (delta > 0) members.add(row.id());
             else members.remove(row.id());
             if (row.presence() == Presence.LOADED) loaded += delta;
@@ -28,7 +39,8 @@ public final class Population {
         }
 
         PopulationView view() {
-            return new PopulationView(loaded, members.size() - loaded - unknown, unknown, converted, emptySince, trackedFromFounding);
+            return new PopulationView(loaded, members.size() - loaded - unknown, unknown, converted, emptySince,
+                trackedFromFounding, guards, loadedGuards, golems);
         }
     }
 
@@ -103,9 +115,9 @@ public final class Population {
         physical.put(row.entityId(), row.id());
         row.settlement().ifPresent(id -> {
             var group = group(id);
-            if (previous == null || previous.settlement().isEmpty()) group.recorded++;
+            if (row.form() != Form.IRON_GOLEM && (previous == null || previous.settlement().isEmpty())) group.recorded++;
             group.update(row, 1);
-            if (row.presence() != Presence.DECEASED) group.emptySince = OptionalLong.empty();
+            if (row.form() != Form.IRON_GOLEM && row.presence() != Presence.DECEASED) group.emptySince = OptionalLong.empty();
         });
     }
 
@@ -124,6 +136,10 @@ public final class Population {
 
     /** Same-world tags pointing at a different representation are quarantined by the caller. */
     public Optional<NpcView> join(UUID entity, Optional<NpcId> tag, Optional<SettlementId> candidate) {
+        return join(entity, tag, candidate, Form.VILLAGER);
+    }
+
+    public Optional<NpcView> join(UUID entity, Optional<NpcId> tag, Optional<SettlementId> candidate, Form initial) {
         var current = entity(entity);
         if (current.isPresent()) {
             var row = current.get();
@@ -133,14 +149,14 @@ public final class Population {
         }
         var id = new NpcId(UUID.nameUUIDFromBytes((world + "/" + entity).getBytes(StandardCharsets.UTF_8)));
         if (rows.containsKey(id) || tag.isPresent()) return Optional.empty();
-        return Optional.of(change(new NpcView(id, entity, candidate.filter(known), Form.VILLAGER, Presence.LOADED)));
+        return Optional.of(change(new NpcView(id, entity, candidate.filter(known), initial, Presence.LOADED)));
     }
 
     /** Only an observed conversion can replace a physical UUID. */
     public Optional<NpcView> convert(UUID source, UUID target, Form form) {
         var old = entity(source).orElse(null);
         if (old == null || old.presence() == Presence.DECEASED || old.form() == form
-                || physical.containsKey(target)) return Optional.empty();
+                || old.form() == Form.IRON_GOLEM || form == Form.IRON_GOLEM || physical.containsKey(target)) return Optional.empty();
         return Optional.of(change(new NpcView(old.id(), target, old.settlement(), form, Presence.LOADED)));
     }
 
@@ -149,7 +165,7 @@ public final class Population {
         var old = entity(entity).orElse(null);
         if (old == null || old.presence() == Presence.DECEASED || old.presence() == reason) return;
         change(new NpcView(old.id(), entity, old.settlement(), old.form(), reason));
-        if (reason == Presence.DECEASED) old.settlement().ifPresent(id -> {
+        if (reason == Presence.DECEASED && old.form() != Form.IRON_GOLEM) old.settlement().ifPresent(id -> {
             var group = group(id);
             if (group.trackedFromFounding && group.members.isEmpty()) group.emptySince = OptionalLong.of(tick);
         });
