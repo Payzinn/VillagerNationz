@@ -6,7 +6,7 @@
 
 ### Выбор сборки
 
-В `master` доступна репутация. Для проверки защитников и ремней соберите `feat/e06-guards`. Номер версии в имени JAR у этих сборок совпадает. Запишите, из какой ветки и какого коммита получен файл. Не кладите обе сборки в один профиль.
+В `master` доступны репутация, защитники и цветные ремни. Для проверки дипломатии соберите `feat/e07-diplomacy`. Номер версии в имени JAR у этих сборок совпадает. Запишите, из какой ветки и какого коммита получен файл. Не кладите обе сборки в один профиль.
 
 ### Установка в игру или сборку
 
@@ -20,7 +20,7 @@
 
 Остановите сервер или выйдите из мира. Сохраните копию всей папки мира вместе с данными сущностей. Проверьте новую версию на копии, особенно при смене генератора деревень.
 
-В `master` используется формат 6. Тестовая сборка обновляет данные до формата 7, сохраняя репутацию. Стражники и големы учитываются при загрузке их местности. Поселения с известным центром могут ожидать свободного участка. Ранние сборки формата 5 не читают территории с альтернативным стартом. Старые записи без координат сохраняются без территории. Перепись при переходе с форматов 1–3 остаётся неполной. Для возврата к предыдущей сборке восстановите исходную копию мира.
+В `master` используется формат 7. Тестовая сборка читает форматы 1–7 и обновляет данные до формата 8. Сохраняются территории, население, защитники и репутация. Дипломатические связи появятся по мере знакомства. Стражники и големы учитываются при загрузке их местности. Поселения с известным центром могут ожидать свободного участка. Ранние сборки формата 5 не читают территории с альтернативным стартом. Старые записи без координат сохраняются без территории. Перепись при переходе с форматов 1–3 остаётся неполной. Для возврата к предыдущей сборке восстановите исходную копию мира.
 
 Если реестр недоступен, проверьте версию сборки и `logs/latest.log`. Сохраните файл `data/villagernations.dat` в папке мира. Его удаление приведёт к потере записей.
 
@@ -30,7 +30,7 @@
 
 ### Choosing a build
 
-The `master` branch includes reputation. Build `feat/e06-guards` to try defenders and belts. Both builds use the same JAR filename. Keep a note of the branch and commit for each file and install only one build per profile.
+The `master` branch includes reputation, defenders and colored belts. Build `feat/e07-diplomacy` to try diplomacy. Both builds use the same JAR filename. Keep a note of the branch and commit for each file and install only one build per profile.
 
 ### Installing the mod or adding it to a pack
 
@@ -44,6 +44,6 @@ The `master` branch includes reputation. Build `feat/e06-guards` to try defender
 
 Stop the server or leave the world. Back up the entire world folder, including entity data. Try the update on a copy first, especially if you're changing village generators.
 
-The test build upgrades format 6 on `master` to format 7 and preserves reputation. Guards and golems enter the registry as their areas load. Settlements with known centers may have to wait for land. Earlier format 5 builds cannot read territories with alternative starts. Older entries without coordinates keep their identity but receive no land. Censuses from formats 1–3 remain incomplete. To downgrade, restore the original world backup.
+The `master` branch uses format 7. The test build reads formats 1–7 and upgrades them to format 8, preserving territories, residents, defenders and reputation. Diplomatic ties appear as villages meet. Guards and golems enter the registry as their areas load. Settlements with known centers may have to wait for land. Earlier format 5 builds cannot read territories with alternative starts. Older entries without coordinates keep their identity but receive no land. Censuses from formats 1–3 remain incomplete. To downgrade, restore the original world backup.
 
 If the registry is unavailable, check your build and `logs/latest.log`. Keep `data/villagernations.dat` in the world folder. Deleting it would discard the records.

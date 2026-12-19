@@ -18,7 +18,7 @@
 
 Мод ждёт загрузки чанка, в котором начинается структура деревни. Команда `/vn settlement create` повторяет проверку только для текущего чанка. Она не загружает соседние чанки, не строит дома и не создаёт дубликаты. Колокол сам по себе не даёт оснований для ручной регистрации.
 
-В тестовой сборке `/vn settlement info <uuid>` отдельно показывает число стражников, сколько из них загружено и сколько железных големов принадлежит деревне.
+Команда `/vn settlement info <uuid>` отдельно показывает число стражников, сколько из них загружено и сколько железных големов принадлежит деревне.
 
 ### Репутация
 
@@ -29,6 +29,14 @@
 - `/vn territory info` показывает владельца чанка под вами, его UUID и размер территории в текущем измерении. Свободный участок отмечается отдельно.
 - `/vn territory debug` дополнительно показывает, где проходит граница с каждым из четырёх соседних чанков.
 - `/vn territory validate` проверяет владение, связность и очередь без изменения мира.
+
+### Дипломатия в тестовой сборке
+
+Возьмите идентификаторы из `/vn settlement list`. Ответы доступны только оператору, который вызвал команду.
+
+- `/vn diplomacy info <uuid>` показывает восемь черт характера, прямых союзников и тик следующей проверки.
+- `/vn diplomacy info <uuid1> <uuid2>` показывает статус и отношение от −100 до +100. Выберите два разных поселения с известными центрами.
+- `/vn diplomacy debug` показывает очередь, ближайший срок, число знакомств, решений, договоров, отказов, разрывов, активных союзов и незавершённых сближений репутации.
 
 ### Диагностика
 
@@ -53,7 +61,7 @@ The command also shows settlement status and resident counts. The total includes
 
 The mod waits for the chunk where the village structure starts. Run `/vn settlement create` to check your current chunk again. It won't load nearby chunks, build houses, or create duplicate entries. A bell alone doesn't qualify a site for manual registration.
 
-In the test build, `/vn settlement info <uuid>` also shows the guard count, how many are loaded and how many iron golems belong to the village.
+`/vn settlement info <uuid>` also shows the guard count, how many are loaded and how many iron golems belong to the village.
 
 ### Reputation
 
@@ -64,6 +72,14 @@ Operators can use `/vn reputation <playerUUID> <settlementUUID>` to check points
 - `/vn territory info` shows who owns the chunk you're standing in, the settlement ID and its size in this dimension. Free land is marked as unclaimed.
 - `/vn territory debug` also tells you which of the four adjacent chunks lie across a border.
 - `/vn territory validate` checks ownership, connectivity and the update queue without changing the world.
+
+### Diplomacy in the test build
+
+Use IDs from `/vn settlement list`. Only the operator who issued the command receives the response.
+
+- `/vn diplomacy info <uuid>` shows eight traits, direct allies and the next check's game tick.
+- `/vn diplomacy info <uuid1> <uuid2>` shows the status and score from −100 to +100. Choose two different settlements with known centers.
+- `/vn diplomacy debug` shows the queue, earliest deadline and counts of contacts, decisions, treaties, refusals, breakups, active alliances and pending reputation adjustments.
 
 ### Diagnostics
 

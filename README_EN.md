@@ -4,7 +4,7 @@
 
 **Villager Nations** is a Minecraft Java Edition mod about villages growing into independent communities. Imagine trading with one village, falling out with another, then finding out the two have formed an alliance.
 
-**The mod is in development.** Villages in the main build have names, colors and borders. Villagers remember how you treat them. In the [test build](docs/INSTALLATION.md#choosing-a-build), a colored belt shows which village a resident or guard belongs to.
+**The mod is in development.** Villages have names, colors and borders. A colored belt shows which village a resident or guard belongs to. In the [test build](docs/INSTALLATION.md#choosing-a-build), villages can form and break alliances.
 
 ## What you can try today
 
@@ -32,7 +32,13 @@ You and a friend can get different prices from the same villager. Each village s
 
 Harming villagers drives up prices and can make a village refuse to trade. Waiting won't repair your reputation. To make amends, hold an emerald or an emerald block in your main hand, sneak and right-click an adult villager. Donations earn only a few points per day.
 
-## Defenders in the test build
+## Alliances in the test build
+
+Villages meet their neighbors and send villagers as envoys. They can become friends or rivals while the world is running, even when you're far away. Allies keep their own land, residents and colors.
+
+If you lose 20 reputation points in one village, each of its direct allies will deduct 10 points by default. Good deeds travel too. The news stops after one hop. When an alliance ends, both villages remember your past actions and judge new ones independently.
+
+## Defenders
 
 A villager who becomes a guard keeps the color of their home village, even after moving away. Villagers without a home settlement have no colored belt.
 

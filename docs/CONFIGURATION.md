@@ -28,7 +28,25 @@ Forge создаёт файлы конфигурации при первом з�
 
 Срок освобождения действует только при учёте с основания. При неполной переписи исчезновение известных жителей не освобождает землю.
 
-### Защитники в тестовой сборке
+### Дипломатия в тестовой сборке
+
+В `serverconfig/villagernations-server.toml` радиус задаётся в блоках, интервал в игровых тиках, доли и базовые шансы в процентах. Характеры, прежние отношения и обстоятельства меняют шансы. Изменение интервала применяется при следующем планировании.
+
+| Параметр | По умолчанию | Диапазон | Значение |
+|---|---:|---:|---|
+| `diplomacyRadius` | 1024 | 1–2048 | Радиус знакомства |
+| `diplomacyIntervalTicks` | 48000 | 200–2400000 | Интервал дипломатии |
+| `allianceReputationPercent` | 50 | 0–100 | Передача репутации |
+| `allianceProposalPercent` | 25 | 1–99 | Предложение союза |
+| `allianceAcceptancePercent` | 45 | 1–99 | Принятие предложения |
+| `allianceBreakPercent` | 6 | 1–99 | Расторжение союза |
+| `envoyPercent` | 30 | 1–99 | Отправка посланника |
+| `refusalCooldownCycles` | 2 | 1–100 | Пауза после отказа |
+| `treatyCooldownCycles` | 4 | 1–100 | Срок договора и пауза после разрыва |
+
+Знакомство в пределах радиуса автоматическое. Посланник может познакомить деревню с соседями на расстоянии до двух радиусов. У поселения бывает до восьми союзников. Первое соглашение сближает накопленные оценки игрока на 10% разницы с каждой стороны. Затем прямым союзникам передаётся доля фактического изменения. Доли очка копятся до целого со знаком. Они не расходуют дневные лимиты получателя. Значение `allianceReputationPercent = 0` отключает передачу новых изменений.
+
+### Защитники
 
 Урон стражнику стоит 5 очков. Смертельный удар по стражнику или деревенскому голему стоит в сумме 20 очков. При враждебности или статусе заклятого врага свободный защитник замечает игрока в прямой видимости в пределах 16 блоков. Высокая репутация не даёт прав командования. Число стражников при генерации деревни задаёт Guard Villagers.
 
@@ -86,7 +104,25 @@ Two server settings control membership checks and the release delay.
 
 The release delay only applies to settlements tracked from founding. A partial census cannot trigger land release when all known residents die.
 
-### Defenders in the test build
+### Diplomacy in the test build
+
+In `serverconfig/villagernations-server.toml`, range is in blocks, the interval is in game ticks, and shares and base chances are percentages. Traits, prior relations and circumstances affect the odds. Interval changes apply when the next check is scheduled.
+
+| Setting | Default | Range | Meaning |
+|---|---:|---:|---|
+| `diplomacyRadius` | 1024 | 1–2048 | Contact radius |
+| `diplomacyIntervalTicks` | 48000 | 200–2400000 | Political interval |
+| `allianceReputationPercent` | 50 | 0–100 | Reputation sharing |
+| `allianceProposalPercent` | 25 | 1–99 | Alliance proposal |
+| `allianceAcceptancePercent` | 45 | 1–99 | Acceptance |
+| `allianceBreakPercent` | 6 | 1–99 | Alliance break |
+| `envoyPercent` | 30 | 1–99 | Envoy mission |
+| `refusalCooldownCycles` | 2 | 1–100 | Refusal cooldown |
+| `treatyCooldownCycles` | 4 | 1–100 | Minimum treaty and breakup delay |
+
+Contact is automatic within range. An envoy can reach up to twice that distance. A village can have up to eight allies. The first treaty moves each village's existing reputation score for a player toward the other by 10% of the gap. Direct allies then receive a share of each actual change. Signed fractions accumulate until they reach a whole point. Shared changes do not use the recipient's daily limits. Set `allianceReputationPercent = 0` to stop sharing new changes.
+
+### Defenders
 
 Hurting a guard costs 5 points. A killing blow to a guard or a village iron golem costs 20 points in total. Idle defenders can target hostile players and sworn enemies within 16 blocks and in direct sight. High standing grants no command privileges. Guard Villagers controls the number of guards spawned during village generation.
 
