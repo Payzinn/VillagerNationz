@@ -1,0 +1,174 @@
+package io.github.villagernations.forge.gametest;
+
+import io.github.villagernations.api.model.*;
+import io.github.villagernations.core.application.WorldRuntime;
+import io.github.villagernations.core.domain.*;
+import io.github.villagernations.core.domain.Reputation.*;
+import io.github.villagernations.forge.VillagerNationsMod;
+import io.github.villagernations.forge.persistence.RegistryData;
+import java.util.*;
+import net.minecraft.gametest.framework.*;
+import net.minecraft.nbt.*;
+import net.minecraftforge.gametest.*;
+
+@GameTestHolder(VillagerNationsMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class DiplomacyGameTests {
+    private static final String ROOM = "populationgametests.room";
+    private static final DiplomacyRules RULES = new DiplomacyRules(1024, 200, 50, 99, 99, 1, 1, 2, 4);
+    private static final PlayerId PLAYER = new PlayerId(new UUID(41, 5));
+
+    private DiplomacyGameTests() {}
+
+    private static WorldRuntime open(RegistryData data, long[] tick, List<DiplomaticEvent> events) {
+        var runtime = new WorldRuntime(data, () -> tick[0], () -> new UUID(58, 1));
+        runtime.configureDiplomacy(() -> RULES, () -> 100, events::add);
+        return runtime;
+    }
+
+    private static SettlementId village(WorldRuntime r, int index) {
+        var key = new ChunkKey("minecraft:overworld", 600000 + index, -600000);
+        return r.observe(new VillageSite(key, "minecraft:village_plains", key.chunkX() * 16, 64,
+            key.chunkZ() * 16)).orElseThrow().id();
+    }
+
+    private static int points(WorldRuntime r, Pair p) {
+        return r.queries().reputation(p.player(), p.settlement()).orElseThrow().reputation().points().intValueExact();
+    }
+
+    private static void reject(GameTestHelper h, CompoundTag input) {
+        var before = input.copy();
+        try {
+            RegistryData.decode(input);
+            h.fail("Invalid diplomacy record accepted");
+        } catch (IllegalArgumentException ex) {
+            h.assertTrue(before.equals(input), "Invalid input modified");
+        }
+    }
+
+    @GameTest(template = ROOM)
+    public static void unloadedTreatyAndMigration(GameTestHelper h) {
+        var source = h.getLevel().getChunkSource();
+        int loaded = source.getLoadedChunksCount();
+        h.assertTrue(source.getChunkNow(600000, -600000) == null && source.getChunkNow(600004, -600000) == null,
+            "Test sites must be unloaded");
+        long[] time = {0};
+        var history = new ArrayList<DiplomaticEvent>();
+        var data = new RegistryData();
+        Pair a, b;
+        List<NpcView> before;
+        List<ChunkKey> land;
+        Optional<Personality> traits;
+        try (var r = open(data, time, history)) {
+            a = new Pair(PLAYER, village(r, 0));
+            b = new Pair(PLAYER, village(r, 4));
+            for (var pair : List.of(a, b)) {
+                for (var form : List.of(NpcView.Form.GUARD, NpcView.Form.IRON_GOLEM, NpcView.Form.VILLAGER)) {
+                    var uuid = new UUID(pair == a ? 11 : 12, form.ordinal());
+                    r.populationStore().join(uuid, Optional.empty(), Optional.of(pair.settlement()), form).orElseThrow();
+                    r.populationStore().leave(uuid, NpcView.Presence.UNLOADED, 0);
+                }
+            }
+            before = r.populationStore().snapshot();
+            r.updateTerritories(0, 200, true, k -> Optional.empty(), () -> true);
+            land = r.queries().territory(a.settlement());
+            traits = r.queries().personality(a.settlement());
+            h.assertTrue(!land.isEmpty() && before.size() == 6 && traits.isPresent(), "Incomplete fixture");
+            r.record(new Action(new UUID(8, 1), 0, a, Cause.GUARD_KILLED)).orElseThrow();
+            r.record(new Action(new UUID(8, 2), 0, new Pair(new PlayerId(new UUID(41, 6)), b.settlement()),
+                Cause.CURE)).orElseThrow();
+        }
+        var v7 = data.save(new CompoundTag());
+        v7.putInt("schemaVersion", 7);
+        v7.remove("diplomacy");
+        v7.getList("reputations", Tag.TAG_COMPOUND).forEach(tag -> ((CompoundTag) tag).remove("remainder"));
+        var original = v7.copy();
+        var migrated = RegistryData.decode(v7);
+        h.assertTrue(migrated.isDirty() && original.equals(v7), "Migration wrote into old data");
+        var encoded = migrated.save(new CompoundTag());
+        var current = RegistryData.decode(encoded);
+        h.assertTrue(!current.isDirty() && encoded.equals(current.save(new CompoundTag())), "Unstable schema 8");
+        try (var r = open(current, time, history)) {
+            h.assertTrue(points(r, a) == -20 && r.queries().allies(a.settlement()).isEmpty(), "Legacy score lost");
+            for (int step = 0; step < 100 && !r.diplomacyStats().aligning(); step++) {
+                if (r.updateDiplomacy(() -> false) == 0) time[0] += RULES.interval();
+            }
+            h.assertTrue(r.diplomacyStats().aligning(), "No pending treaty");
+            r.record(new Action(new UUID(8, 3), time[0], a, Cause.EMERALD)).orElseThrow();
+            h.assertTrue(points(r, a) == -17 && points(r, b) == -2, "Action preceded initial adjustment");
+        }
+        var pending = current.save(new CompoundTag());
+        var damaged = pending.copy();
+        damaged.getCompound("diplomacy").putLong("unsupported", 1);
+        reject(h, damaged);
+        damaged = pending.copy();
+        damaged.putInt("schemaVersion", 7);
+        reject(h, damaged);
+        damaged = pending.copy();
+        damaged.getCompound("diplomacy").getCompound("alignment").putInt("cursor", -1);
+        reject(h, damaged);
+        var resumed = RegistryData.decode(pending);
+        var second = new Action(new UUID(8, 4), time[0], a, Cause.TRADE);
+        try (var r = open(resumed, time, history)) {
+            h.assertTrue(r.diplomacyStats().aligning(), "Alignment missing on restart");
+            r.updateDiplomacy(() -> true);
+            h.assertTrue(!r.diplomacyStats().aligning() && points(r, a) == -17, "Alignment duplicated");
+            h.assertTrue(points(r, new Pair(new PlayerId(new UUID(41, 6)), a.settlement())) == 2, "Player skipped");
+            r.record(second).orElseThrow();
+            h.assertTrue(points(r, b) == -1, "Lost signed remainder");
+        }
+        var saved = resumed.save(new CompoundTag());
+        try (var r = open(RegistryData.decode(saved), time, history)) {
+            h.assertTrue(r.record(second).isEmpty() && points(r, a) == -16 && points(r, b) == -1,
+                "Replayed shared action after load");
+            h.assertTrue(r.queries().allies(b.settlement()).equals(List.of(a.settlement()))
+                && r.queries().personality(a.settlement()).equals(traits)
+                && r.queries().territory(a.settlement()).equals(land)
+                && new HashSet<>(r.populationStore().snapshot()).equals(new HashSet<>(before)), "Identity lost");
+            h.assertTrue(r.updateDiplomacy(() -> true) == 0 && history.stream()
+                .filter(e -> e.kind() == DiplomaticEvent.Kind.FORMED).count() == 1, "Duplicate notification");
+        }
+        h.assertTrue(source.getLoadedChunksCount() == loaded && source.getChunkNow(600000, -600000) == null
+            && source.getChunkNow(600004, -600000) == null, "Diplomacy touched terrain");
+        damaged = saved.copy();
+        damaged.getList("reputations", Tag.TAG_COMPOUND).getCompound(0).putInt("remainder", -100);
+        reject(h, damaged);
+        for (int i = 0; i < 4; i++) {
+            damaged = saved.copy();
+            var rows = damaged.getCompound("diplomacy").getList("schedules", Tag.TAG_COMPOUND);
+            var row = rows.getCompound(0).getLongArray("edges").length == 0 ? rows.getCompound(1) : rows.getCompound(0);
+            long[] edge = row.getLongArray("edges");
+            if (i == 0) edge[0] ^= 1L;
+            if (i == 1) edge[2] = -1;
+            if (i == 2) edge[3] |= 0x4000;
+            if (i == 3) rows.add(row.copy());
+            reject(h, damaged);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = ROOM)
+    public static void discoveryCheckpoint(GameTestHelper h) {
+        var data = new RegistryData();
+        long[] tick = {0};
+        var events = new ArrayList<DiplomaticEvent>();
+        try (var r = open(data, tick, events)) {
+            for (int i = 0; i < 35; i++) village(r, i);
+            h.assertTrue(r.updateDiplomacy(() -> false) == 1 && !events.isEmpty() && events.size() <= 16,
+                "Contact scan ignored time slice");
+        }
+        var checkpoint = data.save(new CompoundTag());
+        var copy = RegistryData.decode(checkpoint);
+        try (var r = open(copy, tick, events)) {
+            for (int i = 0; i < 200 && r.updateDiplomacy(() -> false) != 0; i++) {}
+            h.assertTrue(r.diplomacyStats().next() == 200 && r.diplomacyStats().queued() == 35
+                && events.size() == 595 && events.stream().map(DiplomaticEvent::eventId).distinct().count() == 595,
+                "Partial scan duplicated or lost contacts");
+        }
+        try (var uninterrupted = open(data, tick, new ArrayList<>())) {
+            for (int i = 0; i < 10 && uninterrupted.updateDiplomacy(() -> true) != 0; i++) {}
+        }
+        h.assertTrue(copy.save(new CompoundTag()).equals(data.save(new CompoundTag())), "Divergent resumed scan");
+        h.succeed();
+    }
+}

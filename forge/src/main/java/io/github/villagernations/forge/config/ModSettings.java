@@ -2,6 +2,7 @@ package io.github.villagernations.forge.config;
 
 import io.github.villagernations.core.application.policy.Settings;
 import io.github.villagernations.core.domain.ReputationRules;
+import io.github.villagernations.core.domain.DiplomacyRules;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
@@ -21,6 +22,9 @@ public final class ModSettings {
     private final ForgeConfigSpec.ConfigValue<String> tiers;
     private final ForgeConfigSpec.IntValue trades;
     private final ForgeConfigSpec.IntValue gifts;
+
+    private final ForgeConfigSpec.IntValue radius, interval, share, proposal, acceptance, dissolution, mission, refusalCycles, treatyCycles;
+    private volatile DiplomacyRules currentDiplomacy = DiplomacyRules.DEFAULT;
 
     public ModSettings(ModLoadingContext context) {
         var local = new ForgeConfigSpec.Builder();
@@ -54,12 +58,33 @@ public final class ModSettings {
             .defineInRange("reputationTradesPerDay", ReputationRules.DEFAULT.tradesPerDay(), 1, 100);
         gifts = world.translation("config.villagernations.reputation_gifts")
             .defineInRange("reputationGiftPointsPerDay", ReputationRules.DEFAULT.giftPointsPerDay(), 1, 100);
+        radius = world.translation("config.villagernations.diplomacy_radius")
+            .defineInRange("diplomacyRadius", DiplomacyRules.DEFAULT.radius(), 1, 2048);
+        interval = world.translation("config.villagernations.diplomacy_interval")
+            .defineInRange("diplomacyIntervalTicks", DiplomacyRules.DEFAULT.interval(), 200, 2400000);
+        share = world.translation("config.villagernations.diplomacy_share")
+            .defineInRange("allianceReputationPercent", DiplomacyRules.DEFAULT.share(), 0, 100);
+        proposal = world.translation("config.villagernations.diplomacy_proposal")
+            .defineInRange("allianceProposalPercent", DiplomacyRules.DEFAULT.proposal(), 1, 99);
+        acceptance = world.translation("config.villagernations.diplomacy_acceptance")
+            .defineInRange("allianceAcceptancePercent", DiplomacyRules.DEFAULT.acceptance(), 1, 99);
+        dissolution = world.translation("config.villagernations.diplomacy_dissolution")
+            .defineInRange("allianceBreakPercent", DiplomacyRules.DEFAULT.dissolution(), 1, 99);
+        mission = world.translation("config.villagernations.diplomacy_mission")
+            .defineInRange("envoyPercent", DiplomacyRules.DEFAULT.mission(), 1, 99);
+        refusalCycles = world.translation("config.villagernations.diplomacy_refusalcycles")
+            .defineInRange("refusalCooldownCycles", DiplomacyRules.DEFAULT.refusalCycles(), 1, 100);
+        treatyCycles = world.translation("config.villagernations.diplomacy_treatycycles")
+            .defineInRange("treatyCooldownCycles", DiplomacyRules.DEFAULT.treatyCycles(), 1, 100);
         server = world.build();
         context.registerConfig(ModConfig.Type.SERVER, server);
     }
 
     public void onConfig(ModConfigEvent event) {
         if (event.getConfig().getSpec() == server) {
+            currentDiplomacy = event instanceof ModConfigEvent.Unloading ? DiplomacyRules.DEFAULT
+                : new DiplomacyRules(radius.get(), interval.get(), share.get(), proposal.get(), acceptance.get(),
+                    dissolution.get(), mission.get(), refusalCycles.get(), treatyCycles.get());
             currentRules = event instanceof ModConfigEvent.Unloading ? ReputationRules.DEFAULT
                 : ReputationRules.parse(tiers.get(), trades.get(), gifts.get());
         }
@@ -73,6 +98,7 @@ public final class ModSettings {
     public boolean expansion() { return expansion.get(); }
     private volatile ReputationRules currentRules = ReputationRules.DEFAULT;
 
+    public DiplomacyRules diplomacy() { return currentDiplomacy; }
     public ReputationRules reputation() { return currentRules; }
     public int graceTicks() { return grace.get(); }
     public int retryTicks() { return retry.get(); }

@@ -43,6 +43,7 @@ import org.slf4j.LoggerFactory;
 
 @Mod(VillagerNationsMod.MOD_ID)
 public final class VillagerNationsMod {
+    private static final long DIPLOMACY_BUDGET_NS = 1_000_000L;
     public static final String MOD_ID = "villagernations";
     private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
@@ -132,7 +133,11 @@ public final class VillagerNationsMod {
                 sessions.reputation(server).ifPresent(ReputationEvents::endTick);
                 sessions.residents(server).ifPresent(r ->
                     r.tick(server.overworld(), settings.graceTicks(), settings.retryTicks()));
-                sessions.find(server).ifPresent(r -> TerritorySurvey.tick(server.overworld(), r, settings));
+                sessions.find(server).ifPresent(r -> {
+                    TerritorySurvey.tick(server.overworld(), r, settings);
+                    long started = System.nanoTime();
+                    r.updateDiplomacy(() -> System.nanoTime() - started < DIPLOMACY_BUDGET_NS);
+                });
             }
         });
         bus.addListener((ServerStoppedEvent event) -> sessions.stop(event.getServer()));

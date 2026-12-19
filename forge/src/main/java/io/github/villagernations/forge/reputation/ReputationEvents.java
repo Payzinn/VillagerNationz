@@ -52,8 +52,8 @@ public final class ReputationEvents {
         var change = runtime.record(new Action(UUID.nameUUIDFromBytes(token.getBytes(StandardCharsets.UTF_8)),
             tick, key, cause));
         if (change.isPresent() && player.containerMenu instanceof MerchantMenu menu
-                && id.equals(trading.get(menu)) && change.get().after() < change.get().before()
-                && !runtime.queries().reputation(key.player(), id).orElseThrow().status().tradingAllowed()) {
+                && trading.containsKey(menu)
+                && !runtime.queries().reputation(key.player(), trading.get(menu)).orElseThrow().status().tradingAllowed()) {
             player.closeContainer();
         }
         return change;

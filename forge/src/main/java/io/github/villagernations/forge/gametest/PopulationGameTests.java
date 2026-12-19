@@ -149,6 +149,7 @@ public final class PopulationGameTests {
             var owner = runtime.observe(site).orElseThrow().id();
             var old = source.save(new CompoundTag());
             old.putInt("schemaVersion", 2);
+            old.remove("diplomacy");
             old.remove("population");
             old.getList("settlements", Tag.TAG_COMPOUND).getCompound(0).getCompound("details").remove("origin");
             var migrated = RegistryData.decode(old);
@@ -166,6 +167,7 @@ public final class PopulationGameTests {
                 && partial.status(99999, 0) == PopulationView.Status.INCOMPLETE, "Partial site released");
             var v3 = dead.save(new CompoundTag());
             v3.putInt("schemaVersion", 3);
+            v3.remove("diplomacy");
             v3.getList("settlements", Tag.TAG_COMPOUND).getCompound(0).putLong("emptySince", 10);
             var upgraded = RegistryData.decode(v3);
             helper.assertTrue(upgraded.isDirty() && upgraded.population().census(owner).emptySince().isEmpty(),

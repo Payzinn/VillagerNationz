@@ -48,7 +48,7 @@ public final class BootstrapGameTests {
         var dispatcher = server.getCommands().getDispatcher();
         var operator = server.createCommandSourceStack().withPermission(4);
         for (String command : List.of("vn debug", "vn validate", "vn debug", "vn settlement list",
-                "vn territory info", "vn territory validate", "vn territory debug")) {
+                "vn territory info", "vn territory validate", "vn territory debug", "vn diplomacy debug")) {
             try {
                 helper.assertTrue(dispatcher.execute(command, operator) == 1, "Operator command failed");
             } catch (CommandSyntaxException failure) {
@@ -61,7 +61,9 @@ public final class BootstrapGameTests {
                 helper.assertTrue(denied.getCursor() == 0, "Command should be hidden");
             }
         }
-        for (String command : List.of("vn settlement create", "vn settlement info 00000000-0000-0000-0000-000000000001")) {
+        for (String command : List.of("vn diplomacy info 00000000-0000-0000-0000-000000000001",
+                "vn diplomacy info 00000000-0000-0000-0000-000000000001 00000000-0000-0000-0000-000000000002",
+                "vn settlement create", "vn settlement info 00000000-0000-0000-0000-000000000001")) {
             try {
                 dispatcher.execute(command, operator.withPermission(1));
                 helper.fail("Settlement command exposed");
@@ -205,6 +207,7 @@ public final class BootstrapGameTests {
         }
         var previous = data.save(new CompoundTag());
         previous.putInt("schemaVersion", 4);
+        previous.remove("diplomacy");
         previous.getList("settlements", Tag.TAG_COMPOUND).getCompound(0).remove("territory");
         var migrated = RegistryData.decode(previous);
         helper.assertTrue(migrated.isDirty() && previous.getInt("schemaVersion") == 4, "Migration did not isolate input");

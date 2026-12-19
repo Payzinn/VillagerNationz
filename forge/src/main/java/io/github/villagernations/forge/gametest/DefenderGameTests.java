@@ -84,6 +84,7 @@ public final class DefenderGameTests {
             id = village(data, pos);
             var old = data.save(new CompoundTag());
             old.putInt("schemaVersion", 6);
+            old.remove("diplomacy");
             var migrated = RegistryData.decode(old);
             h.assertTrue(migrated.isDirty() && migrated.registry().orElseThrow().find(id).isPresent(),
                 "Schema six upgrade failed");

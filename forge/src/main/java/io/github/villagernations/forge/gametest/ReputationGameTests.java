@@ -64,6 +64,7 @@ public final class ReputationGameTests {
         }
         var previous = data.save(new CompoundTag());
         previous.putInt("schemaVersion", 5);
+        previous.remove("diplomacy");
         previous.remove("reputations");
         previous.remove("reputationSequence");
         var migrated = RegistryData.decode(previous);
@@ -391,6 +392,41 @@ public final class ReputationGameTests {
     private static VillageSite site(ChunkPos pos) {
         return new VillageSite(new ChunkKey("minecraft:overworld", pos.x, pos.z),
             "minecraft:village_plains", pos.getMiddleBlockX(), 64, pos.getMiddleBlockZ());
+    }
+
+    @GameTest(template = ROOM)
+    public static void allyPenaltyClosesTrade(GameTestHelper h) {
+        var p = player(h, 11);
+        var data = new RegistryData();
+        try (var r = new WorldRuntime(data, () -> 1, UUID::randomUUID)) {
+            var a = village(r);
+            var b = r.observe(site(new ChunkPos(5, 0))).orElseThrow().id();
+            var key = new Pair(new PlayerId(p.getUUID()), a);
+            for (int i = 0; i < 2; i++) r.record(new Action(new UUID(6, i), 1, key, Cause.GUARD_KILLED)).orElseThrow();
+            boolean ordered = a.value().compareTo(b.value()) < 0;
+            data.registry().orElseThrow().diplomacy().restoreLink(ordered ? a : b, ordered ? b : a,
+                new Diplomacy.Link(40, true, true, 0, 0));
+            var events = new ReputationEvents(r, uuid -> p.getUUID().equals(uuid) ? p : null);
+            var bridge = new Bridge(events);
+            var seller = member(h, r, a, 1);
+            var victim = member(h, r, b, 3);
+            var offers = new MerchantOffers();
+            offers.add(offer(20));
+            seller.setOffers(offers);
+            MinecraftForge.EVENT_BUS.register(bridge);
+            try {
+                p.interactOn(seller, InteractionHand.MAIN_HAND);
+                h.assertTrue(p.containerMenu instanceof MerchantMenu && score(r, key) == -40, "No active trade");
+                events.hurt(new LivingDamageEvent(victim, p.damageSources().playerAttack(p), 1));
+                h.assertTrue(score(r, key) == -42 && !(p.containerMenu instanceof MerchantMenu)
+                    && !seller.isTrading(), "Allied penalty left hostile trade open");
+            } finally {
+                MinecraftForge.EVENT_BUS.unregister(bridge);
+                seller.discard();
+                victim.discard();
+            }
+        }
+        h.succeed();
     }
 
     @GameTest(template = ROOM)

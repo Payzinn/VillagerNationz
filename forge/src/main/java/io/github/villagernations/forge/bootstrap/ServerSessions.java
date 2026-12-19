@@ -38,6 +38,8 @@ public final class ServerSessions {
             var runtime = new WorldRuntime(RegistryData.open(server), server.overworld()::getGameTime,
                 WorldRuntime.randomIds(new Random()), event -> LOGGER.debug("Settlement registered: {}", event.id()),
                 settings::reputation, change -> LOGGER.debug("Reputation change committed #{}", change.sequence()));
+            runtime.configureDiplomacy(settings::diplomacy, settings::graceTicks,
+                event -> LOGGER.trace("Diplomacy transition #{} {}", event.sequence(), event.kind().typeId()));
             sessions.put(server, runtime);
             trackers.put(server, new Residents(runtime));
             reputations.put(server, new ReputationEvents(runtime, id -> server.getPlayerList().getPlayer(id)));

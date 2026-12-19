@@ -26,6 +26,7 @@ public final class Diagnostics {
             .requires(source -> settings.serverSettings().allowsDiagnostics(source::hasPermission))
             .then(SettlementCommands.tree(sessions, settings))
             .then(TerritoryCommands.tree(sessions))
+            .then(DiplomacyCommands.tree(sessions))
             .then(Commands.literal("reputation").then(Commands.argument("player", UuidArgument.uuid())
                 .then(Commands.argument("settlement", UuidArgument.uuid()).executes(c ->
                     SettlementCommands.run(c.getSource(), sessions, r -> {
