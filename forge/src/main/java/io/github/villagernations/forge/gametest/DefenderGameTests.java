@@ -176,6 +176,18 @@ public final class DefenderGameTests {
                 }
                 h.assertTrue(guard.getTarget() == a && golem.getTarget() == a
                     && goals.stream().allMatch(DefendResidents::canContinueToUse), "Lost reputation target");
+                // An external reset must release our anger UUID, then normal targeting can resume.
+                a.setPos(guard.position().add(32, 0, 0));
+                golem.setTarget(null);
+                golem.targetSelector.tick();
+                h.assertTrue(!golem.isAngryAt(a) && golem.getPersistentAngerTarget() == null,
+                    "Reputation anger survived external target reset");
+                a.setPos(guard.position());
+                for (int tick = 0; tick < 25; tick++) {
+                    now[0]++;
+                    golem.targetSelector.tick();
+                }
+                h.assertTrue(golem.getTarget() == a, "Lost hostile target after reset");
                 runtime.record(new Reputation.Action(UUID.randomUUID(), now[0], pair, Reputation.Cause.EMERALD_BLOCK)).orElseThrow();
                 for (int tick = 0; tick < 15; tick++) {
                     guard.targetSelector.tick();
@@ -183,6 +195,8 @@ public final class DefenderGameTests {
                 }
                 h.assertTrue(goals.stream().noneMatch(g -> g.eligible(a)) && guard.getTarget() != a
                     && golem.getTarget() != a, "Hostility survived reconciliation");
+                h.assertTrue(!golem.isAngryAt(a) && golem.getPersistentAngerTarget() == null,
+                    "Reputation anger survived reconciliation");
             } finally {
                 h.getLevel().removePlayerImmediately(a, Entity.RemovalReason.DISCARDED);
             }

@@ -74,8 +74,9 @@ public final class DefendResidents extends Goal {
     }
 
     @Override public void stop() {
-        if (candidate != null && mob.getTarget() == candidate && mob.getLastHurtByMob() != candidate) {
-            mob.setTarget(null);
+        if (candidate != null && mob.getLastHurtByMob() != candidate) {
+            if (mob.getTarget() == candidate) mob.setTarget(null);
+            // Another goal may already have cleared or replaced the target. Release only our UUID.
             if (ownsAnger && mob instanceof NeutralMob n && n.getRemainingPersistentAngerTime() == 0
                     && candidate.getUUID().equals(n.getPersistentAngerTarget())) {
                 n.setPersistentAngerTarget(null);
