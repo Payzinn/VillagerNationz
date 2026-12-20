@@ -63,6 +63,7 @@ public final class WorldRuntime implements AutoCloseable {
     private Supplier<DiplomacyRules> politics = () -> DiplomacyRules.DEFAULT;
     private LongSupplier grace = () -> 24000L;
     private Consumer<DiplomaticEvent> diplomaticEvents = ignored -> {};
+    private Consumer<PlayerId> alignmentListener = ignored -> {};
     private WorldRepository repository;
     private boolean debug;
 
@@ -123,6 +124,12 @@ public final class WorldRuntime implements AutoCloseable {
         diplomaticEvents = Objects.requireNonNull(history);
     }
 
+    /** Notify the server adapter after a player's first-treaty adjustment has been committed. */
+    public void onAlignment(Consumer<PlayerId> listener) {
+        checkActive();
+        alignmentListener = Objects.requireNonNull(listener);
+    }
+
     public Diplomacy.Diagnostics diplomacyStats() { return registry().diplomacy().diagnostics(); }
     public long nextDiplomacy(SettlementId id) { return registry().diplomacy().schedule(id).due(); }
 
@@ -131,8 +138,10 @@ public final class WorldRuntime implements AutoCloseable {
         long now = tick();
         if (!graph.ready(now)) return 0;
         var committed = new java.util.ArrayList<DiplomaticEvent>();
-        int work = graph.tick(now, politics.get(), populationStore(), this::active, committed::add, timeLeft);
+        var aligned = new java.util.ArrayList<PlayerId>();
+        int work = graph.tick(now, politics.get(), populationStore(), this::active, committed::add, aligned::add, timeLeft);
         if (work > 0) repository.markChanged();
+        aligned.forEach(alignmentListener);
         committed.forEach(diplomaticEvents);
         return work;
     }
@@ -141,7 +150,8 @@ public final class WorldRuntime implements AutoCloseable {
     public Optional<Reputation.Changed> record(Reputation.Action action) {
         var state = registry();
         if (action.tick() != tick() || state.find(action.pair().settlement()).isEmpty()) return Optional.empty();
-        if (state.diplomacy().beforeAction(action.pair().player())) repository.markChanged();
+        boolean aligned = state.diplomacy().beforeAction(action.pair().player());
+        if (aligned) repository.markChanged();
         var change = state.find(action.pair().settlement()).flatMap(v ->
             state.reputation().apply(action, tick(), rules.get(), v.name()));
         change.ifPresent(value -> {
@@ -149,6 +159,8 @@ public final class WorldRuntime implements AutoCloseable {
             state.diplomacy().distribute(value, politics.get(), this::active);
             changes.accept(value);
         });
+        // A newly hostile trade may itself have been rejected after the adjustment.
+        if (aligned) alignmentListener.accept(action.pair().player());
         return change;
     }
 
@@ -245,6 +257,7 @@ public final class WorldRuntime implements AutoCloseable {
     @Override
     public void close() {
         checkThread();
+        alignmentListener = ignored -> {};
         repository = null;
     }
 }

@@ -407,11 +407,11 @@ public final class Diplomacy {
 
     /** At most one appointment per settlement. Equal deadlines rotate by round, then by UUID. */
     public int tick(long now, DiplomacyRules rules, Population population, Predicate<SettlementId> active,
-                    Consumer<DiplomaticEvent> events, BooleanSupplier timeLeft) {
+                    Consumer<DiplomaticEvent> events, Consumer<PlayerId> aligned, BooleanSupplier timeLeft) {
         int work = 0;
         while (work < BATCH && (work == 0 || timeLeft.getAsBoolean())) {
             if (alignment != null) {
-                if (alignment.step(registry.reputation())) alignment = null;
+                if (alignment.step(registry.reputation(), aligned)) alignment = null;
             } else {
                 var task = queue.poll(now);
                 if (task == null) break;

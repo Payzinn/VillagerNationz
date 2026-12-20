@@ -395,6 +395,59 @@ public final class ReputationGameTests {
     }
 
     @GameTest(template = ROOM)
+    public static void firstTreatyClosesHostileTrade(GameTestHelper h) {
+        checkFirstTreaty(h, false);
+        checkFirstTreaty(h, true);
+        h.succeed();
+    }
+
+    private static void checkFirstTreaty(GameTestHelper h, boolean beforeAction) {
+        var p = player(h, beforeAction ? 13 : 12);
+        long[] time = {0};
+        try (var r = new WorldRuntime(new RegistryData(), () -> time[0], () -> new UUID(58, 1))) {
+            var rules = new DiplomacyRules(1024, 200, 50, 99, 99, 1, 1, 2, 4);
+            r.configureDiplomacy(() -> rules, () -> 100, event -> {});
+            var home = village(r);
+            var other = r.observe(site(new ChunkPos(5, 0))).orElseThrow().id();
+            var key = new Pair(new PlayerId(p.getUUID()), home);
+            var remote = new Pair(key.player(), other);
+            for (int i = 0; i < 7; i++) {
+                r.record(new Action(new UUID(62, i), 0, i < 2 ? key : remote, Cause.GUARD_KILLED)).orElseThrow();
+            }
+            var events = new ReputationEvents(r, uuid -> p.getUUID().equals(uuid) ? p : null);
+            var bridge = new Bridge(events);
+            var seller = member(h, r, home, 1);
+            var offers = new MerchantOffers();
+            offers.add(offer(20));
+            seller.setOffers(offers);
+            MinecraftForge.EVENT_BUS.register(bridge);
+            try {
+                p.interactOn(seller, InteractionHand.MAIN_HAND);
+                h.assertTrue(p.containerMenu instanceof MerchantMenu && score(r, key) == -40, "No active trade");
+                for (int i = 0; i < 50 && r.queries().allies(home).isEmpty(); i++) {
+                    time[0] = (long) i * rules.interval();
+                    events.endTick();
+                    for (int step = 0; step < 8 && r.updateDiplomacy(() -> false) > 0; step++) {
+                        if (beforeAction && r.diplomacyStats().aligning()) break;
+                    }
+                }
+                if (beforeAction) {
+                    h.assertTrue(r.diplomacyStats().aligning(), "Expected an interrupted adjustment");
+                    var trade = new Action(new UUID(62, 8), time[0], key, Cause.TRADE);
+                    h.assertTrue(r.record(trade).isEmpty(), "Newly hostile trade was credited");
+                }
+                h.assertTrue(r.queries().allies(home).equals(List.of(other)) && score(r, key) == -46,
+                    "Expected the first treaty to lower standing from -40 to -46");
+                h.assertTrue(!(p.containerMenu instanceof MerchantMenu) && !seller.isTrading(),
+                    "Initial alliance adjustment left a hostile trade open");
+            } finally {
+                MinecraftForge.EVENT_BUS.unregister(bridge);
+                seller.discard();
+            }
+        }
+    }
+
+    @GameTest(template = ROOM)
     public static void allyPenaltyClosesTrade(GameTestHelper h) {
         var p = player(h, 11);
         var data = new RegistryData();

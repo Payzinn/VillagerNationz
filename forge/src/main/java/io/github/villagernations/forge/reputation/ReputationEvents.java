@@ -34,6 +34,10 @@ public final class ReputationEvents {
     public ReputationEvents(WorldRuntime runtime, Function<UUID, ServerPlayer> players) {
         this.runtime = runtime;
         this.players = players;
+        runtime.onAlignment(id -> {
+            var player = players.apply(id.value());
+            if (player != null) checkTrade(player, id);
+        });
     }
 
     private Optional<SettlementId> home(LivingEntity v) {
@@ -51,12 +55,16 @@ public final class ReputationEvents {
         var token = player.getUUID() + "/" + tick + "/" + cause + "/" + source;
         var change = runtime.record(new Action(UUID.nameUUIDFromBytes(token.getBytes(StandardCharsets.UTF_8)),
             tick, key, cause));
-        if (change.isPresent() && player.containerMenu instanceof MerchantMenu menu
-                && trading.containsKey(menu)
-                && !runtime.queries().reputation(key.player(), trading.get(menu)).orElseThrow().status().tradingAllowed()) {
+        if (change.isPresent()) checkTrade(player, key.player());
+        return change;
+    }
+
+    private void checkTrade(ServerPlayer player, PlayerId id) {
+        if (!(player.containerMenu instanceof MerchantMenu menu)) return;
+        var settlement = trading.get(menu);
+        if (settlement != null && !runtime.queries().reputation(id, settlement).orElseThrow().status().tradingAllowed()) {
             player.closeContainer();
         }
-        return change;
     }
 
     public void hurt(LivingDamageEvent event) {

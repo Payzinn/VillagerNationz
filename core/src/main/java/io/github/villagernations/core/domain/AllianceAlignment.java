@@ -2,6 +2,7 @@ package io.github.villagernations.core.domain;
 
 import io.github.villagernations.api.model.*;
 import java.util.*;
+import java.util.function.Consumer;
 import static io.github.villagernations.core.domain.Reputation.Pair;
 
 /** Freeze two append-only index lengths, without copying players on the server tick. A live action settles its player first. */
@@ -54,10 +55,13 @@ final class AllianceAlignment {
         return true;
     }
 
-    boolean step(Reputation ledger) {
+    boolean step(Reputation ledger, Consumer<PlayerId> aligned) {
         if (cursor == left + right) return true;
         var player = cursor < left ? ledger.player(first, cursor) : ledger.player(second, cursor - left);
-        if (pending(ledger, player) && !advanced.remove(player)) adjust(ledger, player);
+        if (pending(ledger, player) && !advanced.remove(player)) {
+            adjust(ledger, player);
+            aligned.accept(player);
+        }
         return ++cursor == left + right;
     }
 }
