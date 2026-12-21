@@ -87,7 +87,7 @@ public final class DiplomacyGameTests {
         h.assertTrue(migrated.isDirty() && original.equals(v7), "Migration wrote into old data");
         var encoded = migrated.save(new CompoundTag());
         var current = RegistryData.decode(encoded);
-        h.assertTrue(!current.isDirty() && encoded.equals(current.save(new CompoundTag())), "Unstable schema 8");
+        h.assertTrue(!current.isDirty() && encoded.equals(current.save(new CompoundTag())), "Unstable current schema");
         try (var r = open(current, time, history)) {
             h.assertTrue(points(r, a) == -20 && r.queries().allies(a.settlement()).isEmpty(), "Legacy score lost");
             for (int step = 0; step < 100 && !r.diplomacyStats().aligning(); step++) {
@@ -105,9 +105,28 @@ public final class DiplomacyGameTests {
         damaged.putInt("schemaVersion", 7);
         reject(h, damaged);
         damaged = pending.copy();
-        damaged.getCompound("diplomacy").getCompound("alignment").putInt("cursor", -1);
+        damaged.getCompound("diplomacy").getList("alignments", Tag.TAG_COMPOUND).getCompound(0).putInt("cursor", -1);
         reject(h, damaged);
-        var resumed = RegistryData.decode(pending);
+        // Schema 8 persisted exactly one job whose token was the most recent event.
+        var v8 = pending.copy();
+        v8.putInt("schemaVersion", 8);
+        var graph = v8.getCompound("diplomacy");
+        var legacyJob = graph.getList("alignments", Tag.TAG_COMPOUND).getCompound(0);
+        legacyJob.remove("sequence");
+        graph.put("alignment", legacyJob);
+        for (var field : List.of("alignments", "skipped", "alignmentTurn", "retired")) graph.remove(field);
+        var preserved = v8.copy();
+        var migrated8 = RegistryData.decode(v8);
+        h.assertTrue(migrated8.isDirty() && preserved.equals(v8)
+            && pending.equals(migrated8.save(new CompoundTag())), "Legacy alignment migration lost progress");
+        damaged = v8.copy();
+        damaged.getCompound("diplomacy").getCompound("alignment").putUUID("token", new UUID(88, 123));
+        reject(h, damaged);
+        damaged = pending.copy();
+        var jobs = damaged.getCompound("diplomacy").getList("alignments", Tag.TAG_COMPOUND);
+        jobs.add(jobs.getCompound(0).copy());
+        reject(h, damaged);
+        var resumed = RegistryData.decode(migrated8.save(new CompoundTag()));
         var second = new Action(new UUID(8, 4), time[0], a, Cause.TRADE);
         try (var r = open(resumed, time, history)) {
             h.assertTrue(r.diplomacyStats().aligning(), "Alignment missing on restart");
@@ -143,6 +162,74 @@ public final class DiplomacyGameTests {
             if (i == 2) edge[3] |= 0x4000;
             if (i == 3) rows.add(row.copy());
             reject(h, damaged);
+        }
+        h.succeed();
+    }
+
+    private static void drain(GameTestHelper h, WorldRuntime r, boolean single) {
+        for (int step = 0; step < 5000; step++) {
+            if (r.updateDiplomacy(() -> !single) == 0) return;
+        }
+        h.fail("Diplomacy did not finish");
+    }
+
+    @GameTest(template = ROOM)
+    public static void overlappingJobsAndRetirementCheckpoint(GameTestHelper h) {
+        var data = new RegistryData();
+        long[] time = {0};
+        var history = new ArrayList<DiplomaticEvent>();
+        var ids = new ArrayList<SettlementId>();
+        try (var r = open(data, time, history)) {
+            var registry = data.registry().orElseThrow();
+            for (int i = 0; i < 4; i++) {
+                var chunk = new ChunkKey("minecraft:overworld", i, 0);
+                var site = new VillageSite(chunk, "villagernations:bell", i * 16, 64, 0);
+                ids.add(registry.register(site, 0, SettlementDetails.Origin.ARTIFICIAL).orElseThrow().id());
+            }
+            ids.sort(Comparator.comparing(SettlementId::value));
+            var pop = r.populationStore();
+            for (int i = 0; i < 3; i++) pop.join(new UUID(3, i), Optional.empty(), Optional.of(ids.get(0))).orElseThrow();
+            pop.trackFromFounding(ids.get(0));
+            for (int i = 0; i < 100; i++) {
+                var pair = new Pair(new PlayerId(new UUID(55, i)), ids.get(0));
+                r.record(new Action(new UUID(99, i), 0, pair, Cause.GUARD_KILLED)).orElseThrow();
+            }
+            drain(h, r, true);
+            time[0] = 200;
+            r.updateDiplomacy(() -> true);
+            h.assertTrue(r.diplomacyStats().alignments() > 1, "Missing overlapping alignments");
+            var during = new Action(new UUID(21, 33), time[0],
+                new Pair(new PlayerId(new UUID(55, 99)), ids.get(2)), Cause.CURE);
+            r.record(during).orElseThrow();
+            for (int i = 0; i < 3; i++) pop.leave(new UUID(3, i), NpcView.Presence.DECEASED, time[0]);
+        }
+        var copy = RegistryData.decode(data.save(new CompoundTag()));
+        var expected = new ArrayList<DiplomaticEvent>();
+        time[0] += 100;
+        try (var r = open(data, time, expected)) {
+            drain(h, r, false);
+        }
+        var actual = new ArrayList<DiplomaticEvent>();
+        try (var r = open(copy, time, actual)) {
+            r.updateDiplomacy(() -> false);
+            h.assertTrue(r.diplomacyStats().retired() == 1 && r.diplomacyStats().aligning(),
+                "Destroyed center still scheduled");
+        }
+        var restarted = RegistryData.decode(copy.save(new CompoundTag()));
+        try (var r = open(restarted, time, actual)) {
+            drain(h, r, true);
+            h.assertTrue(r.diplomacyStats().queued() == 3 && r.queries().allies(ids.get(0)).isEmpty(),
+                "Reactivated archive");
+            h.assertTrue(!actual.isEmpty() && expected.equals(actual), "Unexpected breakup sequence");
+        }
+        var end = restarted.save(new CompoundTag());
+        h.assertTrue(end.equals(data.save(new CompoundTag())), "Restored ledger, graph or schedule diverged");
+        var again = RegistryData.decode(end);
+        try (var r = open(again, time, actual)) {
+            h.assertTrue(r.updateDiplomacy(() -> true) == 0 && expected.equals(actual), "Replayed retirement");
+            var old = new Pair(PLAYER, ids.get(0));
+            r.record(new Action(new UUID(21, 5), time[0], new Pair(PLAYER, ids.get(1)), Cause.CURE)).orElseThrow();
+            h.assertTrue(points(r, old) == 0, "Shared into an archive");
         }
         h.succeed();
     }

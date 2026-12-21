@@ -11,6 +11,9 @@ import static io.github.villagernations.core.domain.DiplomaticEvent.Kind;
 /** World-local sparse graph. Only the smaller UUID owns an edge and schedules its decisions. */
 public final class Diplomacy {
     public static final int ALLY_LIMIT = 8;
+    static final int STORED_ALLY_LIMIT = 8;
+    public static final int MAX_ALIGNMENTS = 16;
+    private static final int ARCHIVE_PAGE = 16;
     public static final int BATCH = 32;
     private static final int RELATIONS_PER_CYCLE = 8;
     private static final int ENEMIES_PER_STEP = 16;
@@ -45,11 +48,11 @@ public final class Diplomacy {
         }
     }
 
-    public record Pending(SettlementId first, SettlementId second, long tick, UUID token,
+    public record Pending(SettlementId first, SettlementId second, long tick, UUID token, long sequence,
                           int left, int right, int cursor, Set<PlayerId> advanced) {
         public Pending {
             advanced = Set.copyOf(advanced);
-            if (tick < 0 || ORDER.compare(first, second) >= 0
+            if (tick < 0 || sequence < 1 || ORDER.compare(first, second) >= 0
                     || left < 0 || right < 0 || cursor < 0 || cursor > Math.addExact(left, right)) {
                 throw new IllegalArgumentException("Invalid alignment cursor");
             }
@@ -63,7 +66,20 @@ public final class Diplomacy {
                     Math.addExact(refused, broken))) throw new IllegalArgumentException("Invalid diplomacy counters");
         }
     }
-    public record Diagnostics(Totals totals, int queued, long next, boolean aligning) {}
+    public record Progress(List<Pending> jobs, boolean alignmentTurn, long skipped, Set<SettlementId> retired) {
+        public Progress {
+            jobs = List.copyOf(jobs);
+            retired = Set.copyOf(retired);
+            if (jobs.size() > MAX_ALIGNMENTS || jobs.isEmpty() && alignmentTurn || skipped < 0) {
+                throw new IllegalArgumentException("Invalid diplomatic progress");
+            }
+        }
+    }
+
+    public record Diagnostics(Totals totals, int queued, long next, int centers, int retired,
+                              int overdue, long lateness, long skipped, int alignments, long remaining) {
+        public boolean aligning() { return alignments > 0; }
+    }
 
     private static final class Node {
         final SettlementId id;
@@ -71,6 +87,8 @@ public final class Diplomacy {
         final SettlementDetails site;
         final Personality traits;
         final NavigableMap<SettlementId, Link> links = new TreeMap<>(ORDER);
+        final NavigableSet<SettlementId> incoming = new TreeSet<>(ORDER);
+        final Map<SettlementId, Link> archive = new TreeMap<>(ORDER);
         final NavigableSet<SettlementId> allies = new TreeSet<>(ORDER);
         final NavigableSet<SettlementId> enemies = new TreeSet<>(ORDER);
         long due;
@@ -117,7 +135,12 @@ public final class Diplomacy {
     private final ContactIndex contacts = new ContactIndex();
     private SimulationScheduler queue = new SimulationScheduler();
     private long sequence, known, decisions, formed, refused, broken;
-    private AllianceAlignment alignment;
+    private final Deque<AllianceAlignment> jobs = new ArrayDeque<>();
+    private boolean alignmentTurn;
+    private AllianceAlignment draining;
+    private long skipped;
+    private final Set<SettlementId> retired = new HashSet<>();
+    private final Deque<Node> cleanup = new ArrayDeque<>();
 
     Diplomacy(SettlementRegistry registry) { this.registry = registry; }
 
@@ -128,14 +151,22 @@ public final class Diplomacy {
         queue.schedule(node.task());
     }
 
-    public boolean ready(long now) { return alignment != null || queue.next() <= now; }
+    public boolean ready(long now) { return !jobs.isEmpty() || !cleanup.isEmpty() || queue.next() <= now; }
 
-    public Diagnostics diagnostics() {
+    public Diagnostics diagnostics() { return diagnostics(0); }
+
+    public Diagnostics diagnostics(long now) {
         return new Diagnostics(new Totals(sequence, known, decisions, formed, refused, broken),
-            queue.size(), queue.next(), alignment != null);
+            queue.size(), queue.next(), nodes.size(), retired.size(), queue.overdue(now),
+            Math.max(0, now - queue.next()), skipped, jobs.size(),
+            jobs.stream().mapToLong(AllianceAlignment::remaining).sum());
     }
 
-    public Optional<Pending> pending() { return Optional.ofNullable(alignment).map(AllianceAlignment::save); }
+    public Progress progress() {
+        return new Progress(jobs.stream().map(AllianceAlignment::save).toList(), alignmentTurn, skipped, retired);
+    }
+
+    public boolean retired(SettlementId id) { return retired.contains(id); }
     public Schedule schedule(SettlementId id) { return require(id).save(); }
     public Optional<Personality> personality(SettlementId id) {
         return Optional.ofNullable(nodes.get(id)).map(n -> n.traits);
@@ -164,15 +195,17 @@ public final class Diplomacy {
     }
 
     public void visitLinks(SettlementId id, BiConsumer<SettlementId, Link> visitor) {
-        require(id).links.forEach(visitor);
+        var node = require(id);
+        node.links.forEach(visitor);
+        node.archive.forEach(visitor);
     }
 
-    public int linkCount(SettlementId id) { return require(id).links.size(); }
+    public int linkCount(SettlementId id) { return require(id).links.size() + require(id).archive.size(); }
 
     public void restoreLink(SettlementId first, SettlementId second, Link link) {
         var a = require(first);
         var b = require(second);
-        if (ORDER.compare(first, second) >= 0 || a.links.containsKey(second)
+        if (ORDER.compare(first, second) >= 0 || (a.links.containsKey(second) || a.archive.containsKey(second))
                 || !a.site.start().dimensionId().equals(b.site.start().dimensionId())) {
             throw new IllegalArgumentException("Noncanonical or duplicate relation");
         }
@@ -180,7 +213,7 @@ public final class Diplomacy {
         known++;
     }
 
-    public void restore(Map<SettlementId, Schedule> schedules, Totals totals, Optional<Pending> pending) {
+    public void restore(Map<SettlementId, Schedule> schedules, Totals totals, Progress progress) {
         if (!schedules.keySet().equals(nodes.keySet()) || known != totals.contacts
                 || nodes.values().stream().mapToLong(n -> n.allies.size()).sum() != 2 * (totals.formed - totals.broken)) {
             throw new IllegalArgumentException("Inconsistent diplomacy graph");
@@ -202,21 +235,36 @@ public final class Diplomacy {
         formed = totals.formed;
         refused = totals.refused;
         broken = totals.broken;
-        pending.ifPresent(row -> {
+        skipped = progress.skipped;
+        alignmentTurn = progress.alignmentTurn;
+        long previous = 0;
+        var pairs = new HashSet<List<SettlementId>>();
+        for (var row : progress.jobs) {
             var link = require(row.first).links.get(row.second);
-            if (link == null || !link.allied || !eventId(sequence).equals(row.token)) {
+            if (link == null || !link.converged || row.sequence <= previous || row.sequence > sequence
+                    || !eventId(row.sequence).equals(row.token) || row.cursor != 0 && dependsOnEarlier(row.first, row.second)
+                    || !pairs.add(List.of(row.first, row.second))) {
                 throw new IllegalArgumentException("Orphan alliance alignment");
             }
-            alignment = new AllianceAlignment(row, registry.reputation());
-        });
+            jobs.addLast(new AllianceAlignment(row, registry.reputation()));
+            previous = row.sequence;
+        }
+        // All cursor checks use the complete historical graph. Derived indexes omit retired centers.
+        for (var id : progress.retired) {
+            var node = require(id);
+            if (!node.allies.isEmpty()) throw new IllegalArgumentException("Retired treaty");
+            deactivate(node);
+        }
+        while (!cleanup.isEmpty()) archivePage();
     }
 
     private static void put(Node a, Node b, Link link) {
         var old = a.links.put(b.id, link);
+        if (old == null) b.incoming.add(a.id);
         if (link.allied) {
             a.allies.add(b.id);
             b.allies.add(a.id);
-            if (a.allies.size() > ALLY_LIMIT || b.allies.size() > ALLY_LIMIT) {
+            if (a.allies.size() > STORED_ALLY_LIMIT || b.allies.size() > STORED_ALLY_LIMIT) {
                 throw new IllegalArgumentException("Too many active treaties");
             }
         } else if (old != null && old.allied) {
@@ -244,7 +292,11 @@ public final class Diplomacy {
     }
 
     public boolean beforeAction(PlayerId player) {
-        return alignment != null && alignment.beforeAction(registry.reputation(), player);
+        if (jobs.isEmpty()) return false;
+        var created = new HashSet<SettlementId>();
+        boolean changed = false;
+        for (var job : jobs) changed |= job.resolve(registry.reputation(), player, created);
+        return changed;
     }
 
     public void distribute(Reputation.Changed change, DiplomacyRules rules, Predicate<SettlementId> active) {
@@ -302,7 +354,7 @@ public final class Diplomacy {
         var context = new Politics.Context(a.traits, b.traits, (int) distance(a, b),
             registry.territories().adjacent(a.id, b.id), enemy, old.score, old.allied, old.refusals, old.converged && !old.allied);
         var decision = Politics.decide(context, rules, Politics.seed(a.id, b.id, a.due), a.due >= old.unlock,
-            a.allies.size() < ALLY_LIMIT && b.allies.size() < ALLY_LIMIT);
+            a.allies.size() < rules.allyLimit() && b.allies.size() < rules.allyLimit());
         decisions++;
         boolean allied = old.allied;
         int refusals = old.refusals;
@@ -337,13 +389,42 @@ public final class Diplomacy {
         var committed = event(a, b, a.due, kind, old.status(), link.status(), null, initiator);
         if (allied && !old.converged) {
             var ledger = registry.reputation();
-            alignment = new AllianceAlignment(new Pending(a.id, b.id, a.due, committed.eventId(),
-                ledger.count(a.id), ledger.count(b.id), 0, Set.of()), ledger);
+            // Even two empty prefixes may inherit rows from an earlier overlapping job.
+            if (ledger.count(a.id) != 0 || ledger.count(b.id) != 0 || dependsOnEarlier(a.id, b.id)) {
+                jobs.addLast(new AllianceAlignment(new Pending(a.id, b.id, a.due, committed.eventId(), sequence,
+                    ledger.count(a.id), ledger.count(b.id), 0, Set.of()), ledger));
+                alignmentTurn = true;
+            }
         }
         events.accept(committed);
     }
 
-    private void retire(Node node, Consumer<DiplomaticEvent> events) {
+    private void deactivate(Node node) {
+        retired.add(node.id);
+        queue.cancel(node.task());
+        contacts.remove(node.site, node.id);
+        cleanup.addLast(node);
+    }
+
+    /** Unlink bounded pages before resuming the political cursor. Scores and latches remain canonical. */
+    private void archivePage() {
+        var node = cleanup.getFirst();
+        for (int i = 0; i < ARCHIVE_PAGE; i++) {
+            if (node.incoming.isEmpty() && node.links.isEmpty()) {
+                cleanup.removeFirst();
+                return;
+            }
+            var a = node.incoming.isEmpty() ? node : require(node.incoming.first());
+            var b = a == node ? require(a.links.firstKey()) : node;
+            a.archive.put(b.id, a.links.remove(b.id));
+            b.incoming.remove(a.id);
+            a.enemies.remove(b.id);
+            b.enemies.remove(a.id);
+        }
+    }
+
+    private void retire(Node node, long now, Consumer<DiplomaticEvent> events) {
+        deactivate(node);
         // Historical scores and the one-time alignment latch survive the loss of a partner.
         for (var id : List.copyOf(node.allies)) {
             var a = ORDER.compare(node.id, id) < 0 ? node : require(id);
@@ -352,18 +433,12 @@ public final class Diplomacy {
             var link = new Link(old.score, false, true, old.refusals, old.unlock);
             put(a, b, link);
             broken++;
-            events.accept(event(a, b, node.due, Kind.BROKEN, Status.ALLIED, link.status(), null, null));
+            events.accept(event(a, b, now, Kind.BROKEN, Status.ALLIED, link.status(), null, null));
         }
     }
 
     private void step(Node node, long now, DiplomacyRules rules, Population population,
                       Predicate<SettlementId> active, Consumer<DiplomaticEvent> events) {
-        if (!active.test(node.id)) {
-            retire(node, events);
-            node.radius = 0;
-            node.next(rules.interval(), now);
-            return;
-        }
         if (node.radius != rules.radius()) {
             node.radius = rules.radius();
             node.scan = node.mission = Scan.START;
@@ -400,24 +475,80 @@ public final class Diplomacy {
         }
         node.enemy = null;
         node.last = other.id;
-        node.reviewed++;
+        if (active.test(other.id)) node.reviewed++;
         if (node.links.higherKey(node.last) == null) node.last = null;
         if (node.last == null || node.reviewed >= RELATIONS_PER_CYCLE) node.next(rules.interval(), now);
     }
 
-    /** At most one appointment per settlement. Equal deadlines rotate by round, then by UUID. */
-    public int tick(long now, DiplomacyRules rules, Population population, Predicate<SettlementId> active,
-                    Consumer<DiplomaticEvent> events, Consumer<PlayerId> aligned, BooleanSupplier timeLeft) {
+    private boolean dependsOnEarlier(SettlementId a, SettlementId b) {
+        for (var job : jobs) if (job.touches(a) || job.touches(b)) return true;
+        return false;
+    }
+
+    /**
+     * At capacity finish the shortest independent prefix to reopen admission. A later
+     * cursor cannot finish ahead of any job that might still add rows to either side.
+     * The choice is derivable after a restart: only the selected length decreases.
+     */
+    private AllianceAlignment shortestIndependent() {
+        var best = jobs.getFirst();
+        outer: for (var candidate : jobs) {
+            if (candidate.remaining() >= best.remaining()) continue;
+            for (var earlier : jobs) {
+                if (earlier == candidate) break;
+                if (candidate.overlaps(earlier)) continue outer;
+            }
+            best = candidate;
+        }
+        return best;
+    }
+
+    private void advanceAlignment(Consumer<PlayerId> aligned) {
+        // Every appointment grants the oldest job one step, even under sustained pressure.
+        if (!alignmentTurn && jobs.size() == MAX_ALIGNMENTS && draining == null) {
+            draining = shortestIndependent();
+        }
+        var job = draining == null ? jobs.getFirst() : draining;
+        if (job.remaining() > 0) {
+            var player = job.next(registry.reputation());
+            if (beforeAction(player)) aligned.accept(player);
+            job.advance(player);
+        }
+        if (job.remaining() == 0) {
+            jobs.remove(job);
+            draining = null;
+        }
+        alignmentTurn = false;
+    }
+
+    /**
+     * Politics reads the graph, never a partially applied player score. Preserve its total
+     * order, alternating one appointment with one player even across single-step ticks.
+     * The bounded window applies backpressure only while all slots are occupied.
+     */
+    public int tick(long now, DiplomacyRules rules, Population population, long grace,
+                    Predicate<SettlementId> active, Consumer<DiplomaticEvent> events,
+                    Consumer<PlayerId> aligned, BooleanSupplier timeLeft) {
         int work = 0;
         while (work < BATCH && (work == 0 || timeLeft.getAsBoolean())) {
-            if (alignment != null) {
-                if (alignment.step(registry.reputation(), aligned)) alignment = null;
+            var expired = population.pollDestroyed(now, grace);
+            if (expired != null) {
+                var node = nodes.get(expired);
+                if (node != null && !retired.contains(expired)) retire(node, now, events);
+            } else if (!jobs.isEmpty() && (alignmentTurn || jobs.size() == MAX_ALIGNMENTS
+                    || cleanup.isEmpty() && queue.next() > now)) {
+                advanceAlignment(aligned);
+            } else if (!cleanup.isEmpty()) {
+                archivePage();
+                alignmentTurn = !jobs.isEmpty();
             } else {
                 var task = queue.poll(now);
                 if (task == null) break;
                 var node = require(task.id());
                 step(node, now, rules, population, active, events);
+                if (node.due != task.due()) skipped += (now - task.due()) / rules.interval();
                 queue.schedule(node.task());
+                alignmentTurn = !jobs.isEmpty();
             }
             work++;
         }

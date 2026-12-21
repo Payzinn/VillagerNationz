@@ -49,6 +49,7 @@ public final class Population {
         }
     }
 
+    private final SimulationScheduler abandoned = new SimulationScheduler();
     private final UUID world;
     private final Predicate<SettlementId> known;
     private final Runnable dirty;
@@ -114,7 +115,30 @@ public final class Population {
         if (!known.test(id) || tick < 0 || census(id).total() != 0 || census(id).emptySince().isPresent()) {
             throw new IllegalArgumentException("Invalid abandonment");
         }
-        if (census(id).trackedFromFounding()) group(id).emptySince = OptionalLong.of(tick);
+        if (census(id).trackedFromFounding()) abandon(id, tick);
+    }
+
+    private void abandon(SettlementId id, long tick) {
+        group(id).emptySince = OptionalLong.of(tick);
+        abandoned.schedule(new SimulationScheduler.Task(tick, id));
+    }
+
+    /** Only confirmed last deaths enter this derived index. The grace period can change. */
+    public boolean destructionDue(long now, long grace) {
+        return abandoned.next() <= now - grace;
+    }
+
+    /** A retired node remains part of the census, but has no second expiry. */
+    public void forgetExpiry(SettlementId id) {
+        census(id).emptySince().ifPresent(since -> {
+            var task = new SimulationScheduler.Task(since, id);
+            if (abandoned.contains(task)) abandoned.cancel(task);
+        });
+    }
+
+    SettlementId pollDestroyed(long now, long grace) {
+        var task = abandoned.poll(now - grace);
+        return task == null ? null : task.id();
     }
 
     private void put(NpcView row) {
@@ -128,7 +152,10 @@ public final class Population {
             var group = group(id);
             if (row.form() != Form.IRON_GOLEM && (previous == null || previous.settlement().isEmpty())) group.recorded++;
             group.update(row, 1);
-            if (row.form() != Form.IRON_GOLEM && row.presence() != Presence.DECEASED) group.emptySince = OptionalLong.empty();
+            if (row.form() != Form.IRON_GOLEM && row.presence() != Presence.DECEASED && group.emptySince.isPresent()) {
+                forgetExpiry(id);
+                group.emptySince = OptionalLong.empty();
+            }
         });
     }
 
@@ -178,7 +205,7 @@ public final class Population {
         change(new NpcView(old.id(), entity, old.settlement(), old.form(), reason));
         if (reason == Presence.DECEASED && old.form() != Form.IRON_GOLEM) old.settlement().ifPresent(id -> {
             var group = group(id);
-            if (group.trackedFromFounding && group.members.isEmpty()) group.emptySince = OptionalLong.of(tick);
+            if (group.trackedFromFounding && group.members.isEmpty()) abandon(id, tick);
         });
     }
 

@@ -2,6 +2,7 @@ package io.github.villagernations.forge.persistence;
 
 import io.github.villagernations.api.model.*;
 import io.github.villagernations.core.domain.Diplomacy;
+import io.github.villagernations.core.domain.Population;
 import java.util.*;
 import net.minecraft.nbt.*;
 
@@ -57,7 +58,14 @@ final class DiplomacyTags {
             rows.add(row);
         }
         tag.put("schedules", rows);
-        graph.pending().ifPresent(job -> {
+        var progress = graph.progress();
+        tag.putLong("skipped", progress.skipped());
+        tag.putBoolean("alignmentTurn", progress.alignmentTurn());
+        var retired = new ListTag();
+        progress.retired().stream().map(SettlementId::value).sorted().forEach(id -> retired.add(NbtUtils.createUUID(id)));
+        tag.put("retired", retired);
+        var jobs = new ListTag();
+        for (var job : progress.jobs()) {
             var pending = new CompoundTag();
             pending.putUUID("first", job.first().value());
             pending.putUUID("second", job.second().value());
@@ -69,8 +77,10 @@ final class DiplomacyTags {
             var advanced = new ListTag();
             job.advanced().stream().map(PlayerId::value).sorted().forEach(p -> advanced.add(NbtUtils.createUUID(p)));
             pending.put("advanced", advanced);
-            tag.put("alignment", pending);
-        });
+            pending.putLong("sequence", job.sequence());
+            jobs.add(pending);
+        }
+        tag.put("alignments", jobs);
         root.put(KEY, tag);
     }
 
@@ -87,11 +97,15 @@ final class DiplomacyTags {
         return row.contains(name) ? Optional.of(new SettlementId(uuid(row, name))) : Optional.empty();
     }
 
-    private static Optional<Diplomacy.Pending> pending(CompoundTag tag) {
-        if (!tag.contains("alignment")) return Optional.empty();
-        require(tag, "alignment", Tag.TAG_COMPOUND);
-        var job = tag.getCompound("alignment");
-        knownKeys(job, Set.of("first", "second", "tick", "token", "left", "right", "cursor", "advanced"));
+    private static Diplomacy.Pending pending(CompoundTag job, long legacySequence) {
+        var keys = new HashSet<>(Set.of("first", "second", "tick", "token", "left", "right", "cursor", "advanced"));
+        long sequence = legacySequence;
+        if (legacySequence < 0) {
+            keys.add("sequence");
+            require(job, "sequence", Tag.TAG_LONG);
+            sequence = job.getLong("sequence");
+        }
+        knownKeys(job, keys);
         require(job, "tick", Tag.TAG_LONG);
         for (var key : List.of("left", "right", "cursor")) require(job, key, Tag.TAG_INT);
         if (!(job.get("advanced") instanceof ListTag list)) throw new IllegalArgumentException("Missing players");
@@ -99,15 +113,51 @@ final class DiplomacyTags {
         for (var entry : list) {
             if (!players.add(new PlayerId(NbtUtils.loadUUID(entry)))) throw new IllegalArgumentException("Duplicate player");
         }
-        return Optional.of(new Diplomacy.Pending(new SettlementId(uuid(job, "first")),
-            new SettlementId(uuid(job, "second")), job.getLong("tick"), uuid(job, "token"),
-            job.getInt("left"), job.getInt("right"), job.getInt("cursor"), players));
+        return new Diplomacy.Pending(new SettlementId(uuid(job, "first")),
+            new SettlementId(uuid(job, "second")), job.getLong("tick"), uuid(job, "token"), sequence,
+            job.getInt("left"), job.getInt("right"), job.getInt("cursor"), players);
     }
 
-    static void read(CompoundTag root, Diplomacy graph) {
+    private static Diplomacy.Progress progress(CompoundTag tag, int version, long sequence,
+                                                Diplomacy graph, Population population) {
+        var jobs = new ArrayList<Diplomacy.Pending>();
+        if (version == 8) {
+            if (tag.contains("alignment")) {
+                require(tag, "alignment", Tag.TAG_COMPOUND);
+                var job = pending(tag.getCompound("alignment"), sequence);
+                if (!graph.allies(job.first(), id -> true).contains(job.second())) {
+                    throw new IllegalArgumentException("Invalid legacy treaty");
+                }
+                jobs.add(job);
+            }
+            return new Diplomacy.Progress(jobs, !jobs.isEmpty(), 0, Set.of());
+        }
+        require(tag, "skipped", Tag.TAG_LONG);
+        require(tag, "alignmentTurn", Tag.TAG_BYTE);
+        if ((tag.getByte("alignmentTurn") & ~1) != 0 || !(tag.get("alignments") instanceof ListTag work)
+                || work.size() > Diplomacy.MAX_ALIGNMENTS || !(tag.get("retired") instanceof ListTag retired)) {
+            throw new IllegalArgumentException("Malformed work queues");
+        }
+        for (var item : work) {
+            if (!(item instanceof CompoundTag job)) throw new IllegalArgumentException("Invalid job");
+            jobs.add(pending(job, -1));
+        }
+        var ids = new HashSet<SettlementId>();
+        for (var item : retired) {
+            var id = new SettlementId(NbtUtils.loadUUID(item));
+            if (!ids.add(id) || !population.census(id).trackedFromFounding()) {
+                throw new IllegalArgumentException("Invalid retired center");
+            }
+            population.forgetExpiry(id);
+        }
+        return new Diplomacy.Progress(jobs, tag.getBoolean("alignmentTurn"), tag.getLong("skipped"), ids);
+    }
+
+    static void read(CompoundTag root, Diplomacy graph, int version, Population population) {
         require(root, KEY, Tag.TAG_COMPOUND);
         var tag = root.getCompound(KEY);
-        knownKeys(tag, Set.of("totals", "schedules", "alignment"));
+        knownKeys(tag, version == 8 ? Set.of("totals", "schedules", "alignment")
+            : Set.of("totals", "schedules", "alignments", "skipped", "alignmentTurn", "retired"));
         require(tag, "totals", Tag.TAG_LONG_ARRAY);
         var totals = tag.getLongArray("totals");
         if (totals.length != 6 || !(tag.get("schedules") instanceof ListTag rows)
@@ -139,6 +189,6 @@ final class DiplomacyTags {
             }
         }
         graph.restore(schedules, new Diplomacy.Totals(totals[0], totals[1], totals[2],
-            totals[3], totals[4], totals[5]), pending(tag));
+            totals[3], totals[4], totals[5]), progress(tag, version, totals[0], graph, population));
     }
 }

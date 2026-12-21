@@ -2,7 +2,6 @@ package io.github.villagernations.core.domain;
 
 import io.github.villagernations.api.model.*;
 import java.util.*;
-import java.util.function.Consumer;
 import static io.github.villagernations.core.domain.Reputation.Pair;
 
 /** Freeze two append-only index lengths, without copying players on the server tick. A live action settles its player first. */
@@ -11,6 +10,7 @@ final class AllianceAlignment {
     private final SettlementId second;
     private final long tick;
     private final UUID token;
+    private final long sequence;
     private final Set<PlayerId> advanced;
     private final int left, right;
     private int cursor;
@@ -20,6 +20,7 @@ final class AllianceAlignment {
         second = saved.second();
         tick = saved.tick();
         token = saved.token();
+        sequence = saved.sequence();
         left = saved.left();
         right = saved.right();
         cursor = saved.cursor();
@@ -31,7 +32,7 @@ final class AllianceAlignment {
     }
 
     Diplomacy.Pending save() {
-        return new Diplomacy.Pending(first, second, tick, token, left, right, cursor, advanced);
+        return new Diplomacy.Pending(first, second, tick, token, sequence, left, right, cursor, advanced);
     }
 
     private void adjust(Reputation ledger, PlayerId player) {
@@ -49,19 +50,41 @@ final class AllianceAlignment {
         return b < right && b >= cursor - left;
     }
 
-    boolean beforeAction(Reputation ledger, PlayerId player) {
-        if (!pending(ledger, player) || !advanced.add(player)) return false;
-        adjust(ledger, player);
-        return true;
+    boolean touches(SettlementId id) { return first.equals(id) || second.equals(id); }
+
+    boolean overlaps(AllianceAlignment earlier) {
+        return earlier.touches(first) || earlier.touches(second);
     }
 
-    boolean step(Reputation ledger, Consumer<PlayerId> aligned) {
-        if (cursor == left + right) return true;
-        var player = cursor < left ? ledger.player(first, cursor) : ledger.player(second, cursor - left);
-        if (pending(ledger, player) && !advanced.remove(player)) {
-            adjust(ledger, player);
-            aligned.accept(player);
+    int remaining() { return left + right - cursor; }
+
+    PlayerId next(Reputation ledger) {
+        return cursor < left ? ledger.player(first, cursor) : ledger.player(second, cursor - left);
+    }
+
+    void advance(PlayerId player) {
+        advanced.remove(player);
+        cursor++;
+    }
+
+    /**
+     * Resolve one player's jobs in treaty order before any new action. An earlier treaty
+     * can create a row missing from BOTH frozen prefixes of a later treaty. Carry only
+     * rows created in this pass, never rows from a subsequent player action.
+     */
+    boolean resolve(Reputation ledger, PlayerId player, Set<SettlementId> created) {
+        if (pending(ledger, player)) {
+            if (!advanced.add(player)) return false;
+        } else if (!created.contains(first) && !created.contains(second)) {
+            return false;
         }
-        return ++cursor == left + right;
+        var a = new Pair(player, first);
+        var b = new Pair(player, second);
+        boolean newA = ledger.offset(a) == Integer.MAX_VALUE;
+        boolean newB = ledger.offset(b) == Integer.MAX_VALUE;
+        adjust(ledger, player);
+        if (newA && ledger.offset(a) != Integer.MAX_VALUE) created.add(first);
+        if (newB && ledger.offset(b) != Integer.MAX_VALUE) created.add(second);
+        return true;
     }
 }

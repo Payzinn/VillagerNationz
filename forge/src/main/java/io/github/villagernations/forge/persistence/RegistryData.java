@@ -23,7 +23,7 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /** Canonical overworld registry shared by all dimensions of one server. */
 public final class RegistryData extends SavedData implements WorldRepository {
-    public static final int SCHEMA_VERSION = 8;
+    public static final int SCHEMA_VERSION = 9;
     private static final String KEY = "villagernations";
     private SettlementRegistry state;
     private Population residents;
@@ -123,7 +123,7 @@ public final class RegistryData extends SavedData implements WorldRepository {
         }
         if (version >= 6) ReputationTags.read(tag, result.state, version);
         if (version < 8 && tag.contains("diplomacy")) throw new IllegalArgumentException("Unexpected diplomacy");
-        if (version >= 8) DiplomacyTags.read(tag, result.state.diplomacy());
+        if (version >= 8) DiplomacyTags.read(tag, result.state.diplomacy(), version, result.population());
         if (version < SCHEMA_VERSION) result.setDirty();
         return result;
     }

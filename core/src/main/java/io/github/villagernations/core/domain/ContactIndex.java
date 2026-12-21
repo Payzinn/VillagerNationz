@@ -24,6 +24,13 @@ final class ContactIndex {
         cells.computeIfAbsent(Cell.of(site, 4), ignored -> new TreeSet<>(ORDER)).add(id);
     }
 
+    void remove(SettlementDetails site, SettlementId id) {
+        var key = Cell.of(site, 4);
+        var cell = cells.get(key);
+        cell.remove(id);
+        if (cell.isEmpty()) cells.remove(key);
+    }
+
     boolean matches(SettlementDetails site, Diplomacy.Scan from) {
         if (from.after().isEmpty()) return true;
         var cell = cells.get(Cell.of(site, from.cell()));
@@ -34,11 +41,21 @@ final class ContactIndex {
         int cell = from.cell();
         var last = from.after().orElse(null);
         int remaining = PAGE;
-        while (cell < CELLS && remaining-- > 0) {
+        while (cell < CELLS && remaining > 0) {
             var set = cells.get(Cell.of(site, cell));
-            last = set == null ? null : last == null ? set.first() : set.higher(last);
-            if (last == null) cell++;
-            else if (stop.test(last)) break;
+            // One tree seek per cell and page. Preserve the cost of crossing an empty cell.
+            var page = set == null ? Collections.<SettlementId>emptyIterator()
+                : last == null ? set.iterator() : set.tailSet(last, false).iterator();
+            while (remaining > 0 && page.hasNext()) {
+                remaining--;
+                last = page.next();
+                if (stop.test(last)) return new Diplomacy.Scan(cell, Optional.of(last));
+            }
+            if (remaining > 0) {
+                remaining--;
+                last = null;
+                cell++;
+            }
         }
         return new Diplomacy.Scan(cell, Optional.ofNullable(last));
     }

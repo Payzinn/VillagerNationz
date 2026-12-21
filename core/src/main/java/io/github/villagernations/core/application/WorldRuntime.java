@@ -128,7 +128,8 @@ public final class WorldRuntime implements AutoCloseable {
     }
 
     private boolean active(SettlementId id) {
-        return populationStore().census(id).status(tick(), grace.getAsLong()) != PopulationView.Status.DESTROYED;
+        return !registry().diplomacy().retired(id)
+            && populationStore().census(id).status(tick(), grace.getAsLong()) != PopulationView.Status.DESTROYED;
     }
 
     public void configureDiplomacy(Supplier<DiplomacyRules> policy, LongSupplier graceTicks,
@@ -145,16 +146,20 @@ public final class WorldRuntime implements AutoCloseable {
         alignmentListener = Objects.requireNonNull(listener);
     }
 
-    public Diplomacy.Diagnostics diplomacyStats() { return registry().diplomacy().diagnostics(); }
-    public long nextDiplomacy(SettlementId id) { return registry().diplomacy().schedule(id).due(); }
+    public Diplomacy.Diagnostics diplomacyStats() { return registry().diplomacy().diagnostics(tick()); }
+    public long nextDiplomacy(SettlementId id) {
+        var graph = registry().diplomacy();
+        return graph.retired(id) ? Long.MAX_VALUE : graph.schedule(id).due();
+    }
 
     public int updateDiplomacy(BooleanSupplier timeLeft) {
         var graph = registry().diplomacy();
         long now = tick();
-        if (!graph.ready(now)) return 0;
+        long delay = grace.getAsLong();
+        if (!graph.ready(now) && !populationStore().destructionDue(now, delay)) return 0;
         var committed = new java.util.ArrayList<DiplomaticEvent>();
         var aligned = new java.util.ArrayList<PlayerId>();
-        int work = graph.tick(now, politics.get(), populationStore(), this::active, committed::add, aligned::add, timeLeft);
+        int work = graph.tick(now, politics.get(), populationStore(), delay, this::active, committed::add, aligned::add, timeLeft);
         if (work > 0) repository.markChanged();
         aligned.forEach(alignmentListener);
         committed.forEach(diplomaticEvents);

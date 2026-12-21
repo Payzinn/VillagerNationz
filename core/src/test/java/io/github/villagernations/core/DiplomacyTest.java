@@ -44,7 +44,9 @@ class DiplomacyTest {
                 if (++steps > 200000) fail("Stalled queue");
             } while (n > 0);
             assertTrue(r.diplomacyStats().next() > tick);
-            assertEquals(ids.size(), r.diplomacyStats().queued());
+            long active = ids.stream().filter(id -> r.queries().population(id).orElseThrow()
+                .status(tick, 100) != PopulationView.Status.DESTROYED).count();
+            assertEquals(active, r.diplomacyStats().queued());
         }
 
         void cycle() { tick += rules.interval(); drain(false); }
@@ -278,9 +280,22 @@ class DiplomacyTest {
             w.cycle();
             assertEquals(decisions, w.r.diplomacyStats().totals().decisions());
             assertEquals(1, w.r.diplomacyStats().totals().broken());
+            assertEquals(1, w.r.diplomacyStats().queued());
         }
     }
 
+
+    @Test void independentPoliticsAdvancesDuringLongAlignment() {
+        try (var w = new World(58, FAST, 0, 64, 128, 192)) {
+            for (int i = 0; i < 10000; i++) w.act(0, new PlayerId(new UUID(100, i)), Cause.GUARD_KILLED);
+            w.drain(false);
+            w.tick = FAST.interval();
+            for (int step = 0; step < 32; step++) w.r.updateDiplomacy(() -> false);
+            assertTrue(w.r.diplomacyStats().aligning());
+            assertEquals(6, w.r.diplomacyStats().totals().decisions());
+            assertTrue(w.r.nextDiplomacy(w.ids.get(2)) > w.tick);
+        }
+    }
 
     @Test void alignmentFinishesEvenWithNewPlayersWhileItRuns() {
         try (var w = new World(58, FAST, 0, 64)) {

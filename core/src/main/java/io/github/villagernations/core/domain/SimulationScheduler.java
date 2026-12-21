@@ -21,6 +21,20 @@ final class SimulationScheduler {
         return !tasks.isEmpty() && tasks.first().due() <= now ? tasks.pollFirst() : null;
     }
 
+    void cancel(Task task) {
+        if (!tasks.remove(task)) throw new IllegalStateException("Missing appointment");
+    }
+
+    /** Operator request only. The future suffix is never visited. */
+    int overdue(long now) {
+        int count = 0;
+        for (var task : tasks) {
+            if (task.due() >= now) break;
+            count++;
+        }
+        return count;
+    }
+
     boolean contains(Task task) { return tasks.contains(task); }
     long next() { return tasks.isEmpty() ? Long.MAX_VALUE : tasks.first().due(); }
     int size() { return tasks.size(); }
