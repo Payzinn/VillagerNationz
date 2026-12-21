@@ -8,10 +8,12 @@ import java.util.SplittableRandom;
 public final class Politics {
     private Politics() {}
 
+    static int expansionism(long seed) { return Math.floorMod(seed, 101); }
+
     public static Personality traits(long seed) {
         var random = new SplittableRandom(seed);
         return new Personality(random.nextInt(101), random.nextInt(101), random.nextInt(101), random.nextInt(101),
-            Math.floorMod(seed, 101), random.nextInt(101), random.nextInt(101), random.nextInt(101));
+            expansionism(seed), random.nextInt(101), random.nextInt(101), random.nextInt(101));
     }
 
     public enum Result { NONE, REFUSED, FORMED, BROKEN }

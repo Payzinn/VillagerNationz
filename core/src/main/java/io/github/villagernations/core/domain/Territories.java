@@ -45,7 +45,7 @@ public final class Territories {
         Estate(SettlementDetails details) {
             center = details.centerChunk();
             structureStart = details.origin() == SettlementDetails.Origin.ARTIFICIAL ? center : details.start();
-            drive = Politics.traits(details.personalitySeed()).expansionism();
+            drive = Politics.expansionism(details.personalitySeed());
             due = details.foundedAtTick();
         }
 
