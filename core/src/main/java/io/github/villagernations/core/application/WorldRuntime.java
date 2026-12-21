@@ -30,19 +30,34 @@ import java.util.random.RandomGenerator;
 /** One session per server. No cached copy of repository state and no persisted debug flag. */
 public final class WorldRuntime implements AutoCloseable {
     private final Thread owner = Thread.currentThread();
-    private final VillagerNationsApi queries = new VillagerNationsApi() {
+    private final Queries queries = new Queries(this);
+
+    /** Detach the entire session, including its owner thread and bound server callbacks. */
+    private static final class Queries implements VillagerNationsApi {
+        private WorldRuntime session;
+
+        Queries(WorldRuntime session) { this.session = session; }
+
+        private WorldRuntime runtime() {
+            if (session == null) throw new IllegalStateException("Server stopped");
+            return session;
+        }
+
+        private SettlementRegistry registry() { return runtime().registry(); }
+        private Population populationStore() { return runtime().populationStore(); }
+
         public Optional<DiplomaticRelationView> relation(SettlementId a, SettlementId b) {
-            return registry().diplomacy().relation(a, b, WorldRuntime.this::active);
+            return registry().diplomacy().relation(a, b, runtime()::active);
         }
         public List<SettlementId> allies(SettlementId id) {
-            return registry().diplomacy().allies(id, WorldRuntime.this::active);
+            return registry().diplomacy().allies(id, runtime()::active);
         }
         public Optional<Personality> personality(SettlementId id) {
             return registry().diplomacy().personality(id);
         }
         public Optional<Standing> reputation(PlayerId player, SettlementId id) {
             var pair = new Reputation.Pair(player, id);
-            return settlement(id).map(v -> registry().reputation().view(pair, rules.get()));
+            return settlement(id).map(v -> registry().reputation().view(pair, runtime().rules.get()));
         }
         public Optional<TerritoryView> owner(ChunkKey key) { return registry().territories().owner(key); }
         public List<ChunkKey> territory(SettlementId id) { return registry().territories().land(id); }
@@ -55,7 +70,7 @@ public final class WorldRuntime implements AutoCloseable {
         public WorldSnapshot snapshot() { return registry().snapshot(); }
         public Optional<SettlementView> settlement(SettlementId id) { return registry().find(id); }
         public List<SettlementView> centeredIn(ChunkKey chunk) { return registry().centeredIn(chunk); }
-    };
+    }
     private final LongSupplier gameTime;
     private final Consumer<SettlementRegistered> events;
     private final Supplier<ReputationRules> rules;
@@ -258,6 +273,7 @@ public final class WorldRuntime implements AutoCloseable {
     public void close() {
         checkThread();
         alignmentListener = ignored -> {};
+        queries.session = null;
         repository = null;
     }
 }
