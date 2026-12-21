@@ -34,7 +34,7 @@ Harming villagers drives up prices and can make a village refuse to trade. Waiti
 
 ## Alliances in the test build
 
-Villages meet their neighbors and send villagers as envoys. They can become friends or rivals while the world is running, even when you're far away. Allies keep their own land, residents and colors.
+Villages meet their neighbors and send villagers as envoys. They can become friends or rivals while the world is running, even when you're far away. Allies keep their own land, residents and colors. When two villages first form an alliance, their opinions of you move a little closer together. Renewing the alliance won't repeat that adjustment.
 
 If you lose 20 reputation points in one village, each of its direct allies will deduct 10 points by default. Good deeds travel too. The news stops after one hop. When an alliance ends, both villages remember your past actions and judge new ones independently.
 

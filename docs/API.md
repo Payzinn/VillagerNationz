@@ -50,6 +50,8 @@ API 0.6 добавляет обязательный метод `reputation(Playe
 - `allies(id)` возвращает неизменяемый список ID прямых действующих союзников.
 - `personality(id)` возвращает `Optional<Personality>` с восемью целыми оценками от 0 до 100 для поселения с центром.
 
+После остановки сервера запросы к старому экземпляру завершаются с `IllegalStateException`. Получите новый экземпляр для следующего сеанса. Для выбывшего центра список союзников пуст, отношение с другим известным центром возвращает `UNKNOWN`.
+
 Знакомство деревень не означает, что игрок их обнаружил. Не пересылайте ему скрытые связи или сведения об участниках.
 
 Изменение реестра через публичный API пока не поддерживается.
@@ -103,6 +105,8 @@ The test build adds three methods. Update any custom implementations of the inte
 - `relation(first, second)` returns an `Optional<DiplomaticRelationView>` with a UUID-ordered pair, `status()` and `score()`. A missing center yields an empty result. Strangers return `UNKNOWN` and 0. Passing the same ID twice throws `IllegalArgumentException`.
 - `allies(id)` returns an immutable list of current direct ally IDs.
 - `personality(id)` returns an `Optional<Personality>` with eight integer traits from 0 to 100 for a settlement with a center.
+
+After shutdown, queries on the old instance throw `IllegalStateException`. Obtain a fresh instance for the next server session. A retired center has no active allies and its relation to another known center returns `UNKNOWN`.
 
 Villages can meet before a player discovers them. Keep undiscovered ties and participants private.
 
