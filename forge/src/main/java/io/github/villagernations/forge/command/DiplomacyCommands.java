@@ -21,7 +21,10 @@ final class DiplomacyCommands {
                 c.getSource().sendSuccess(() -> Component.translatable("message.villagernations.dip_queue",
                     stats.queued(), stats.queued() == 0 ? Component.translatable("message.villagernations.dip_empty") : stats.next(),
                     t.contacts(), t.decisions(), t.formed(), t.refused(), t.broken(), t.formed() - t.broken(),
-                    stats.aligning() ? 1 : 0), false);
+                    stats.alignments()), false);
+                c.getSource().sendSuccess(() -> Component.translatable("message.villagernations.dip_lag",
+                    stats.centers(), stats.centers() - stats.retired(), stats.retired(), stats.overdue(),
+                    stats.lateness(), stats.skipped(), stats.remaining()), false);
                 return 1;
             })))
             .then(Commands.literal("info").then(Commands.argument("first", UuidArgument.uuid())
@@ -50,8 +53,10 @@ final class DiplomacyCommands {
         source.sendSuccess(() -> Component.translatable("message.villagernations.dip_traits", name,
             p.aggression(), p.diplomacy(), p.vindictiveness(), p.openness(), p.expansionism(), p.loyalty(),
             p.independence(), p.caution()), false);
+        long due = r.nextDiplomacy(id);
         source.sendSuccess(() -> Component.translatable("message.villagernations.dip_allies",
-            name, r.nextDiplomacy(id), allies.size()), false);
+            name, due == Long.MAX_VALUE ? Component.translatable("message.villagernations.dip_empty") : due,
+            allies.size()), false);
         for (var ally : allies) {
             var v = api.settlement(ally).orElseThrow();
             source.sendSuccess(() -> Component.literal(v.name() + " (" + ally.value() + ")"), false);

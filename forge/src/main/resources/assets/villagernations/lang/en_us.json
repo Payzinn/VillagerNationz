@@ -89,6 +89,7 @@
   "message.villagernations.dip_same": "Choose two distinct settlements.",
   "message.villagernations.dip_traits": "%1$s. Aggression %2$s, diplomacy %3$s, vindictiveness %4$s, openness %5$s, expansionism %6$s, loyalty %7$s, independence %8$s, caution %9$s.",
   "message.villagernations.dip_allies": "%1$s. Next check at tick %2$s. Direct allies %3$s.",
+  "message.villagernations.dip_lag": "Known centers %1$s, active %2$s, retired %3$s. Overdue appointments %4$s, maximum delay %5$s ticks, skipped intervals %6$s. Alignment entries left to scan %7$s.",
   "message.villagernations.dip_queue": "Scheduled %1$s, next tick %2$s, contacts %3$s, decisions %4$s, alliances formed %5$s, refusals %6$s, breakups %7$s, active alliances %8$s, pending alignments %9$s.",
   "message.villagernations.dip_empty": "none"
 }

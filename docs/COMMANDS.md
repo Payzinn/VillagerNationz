@@ -36,7 +36,9 @@
 
 - `/vn diplomacy info <uuid>` показывает восемь черт характера, прямых союзников и тик следующей проверки.
 - `/vn diplomacy info <uuid1> <uuid2>` показывает статус и отношение от −100 до +100. Выберите два разных поселения с известными центрами.
-- `/vn diplomacy debug` показывает очередь, ближайший срок, число знакомств, решений, договоров, отказов, разрывов, активных союзов и незавершённых сближений репутации.
+- `/vn diplomacy debug` показывает очередь, ближайший срок, число знакомств, решений, договоров, отказов, разрывов, активных союзов и незавершённых сближений репутации. Отдельно показаны все известные центры, активные и выбывшие, просроченные задачи, наибольшее опоздание в тиках, пропущенные интервалы и оставшиеся позиции в списках репутации.
+
+Назначения включают будущие проверки. Просрочены только те, чей срок уже прошёл. В счётчике знакомств остаются исторические контакты. У выбывших центров нет следующего срока. Один игрок может занимать позиции в обоих списках, но получает поправку один раз.
 
 ### Диагностика
 
@@ -79,7 +81,9 @@ Use IDs from `/vn settlement list`. Only the operator who issued the command rec
 
 - `/vn diplomacy info <uuid>` shows eight traits, direct allies and the next check's game tick.
 - `/vn diplomacy info <uuid1> <uuid2>` shows the status and score from −100 to +100. Choose two different settlements with known centers.
-- `/vn diplomacy debug` shows the queue, earliest deadline and counts of contacts, decisions, treaties, refusals, breakups, active alliances and pending reputation adjustments.
+- `/vn diplomacy debug` shows the queue, earliest deadline and counts of contacts, decisions, treaties, refusals, breakups, active alliances and pending reputation adjustments. It also shows all known, active and retired centers, overdue tasks, the longest delay in ticks, skipped intervals and ledger positions still to scan.
+
+The queue includes future checks. Only checks past their scheduled tick count as overdue. Contacts include historical ties. Retired centers have no next check. A player can appear in both ledgers and still receives the adjustment only once.
 
 ### Diagnostics
 
