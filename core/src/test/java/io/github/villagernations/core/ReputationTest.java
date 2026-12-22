@@ -137,4 +137,27 @@ class ReputationTest {
                 "settlements=" + n + " medianNs=" + times[5000] + " p95Ns=" + times[9500]);
         }
     }
+
+    @Test void orderedTraversalPreservesZeroRowsAndDoesNotMutateOlderSnapshots() {
+        var order = List.of(pair(7, 9), pair(4, 8), pair(1, 9), pair(3, 9));
+        var input = new LinkedHashMap<Pair, Entry>();
+        for (var key : order) {
+            input.put(key, new Entry(0, 100, 1, 2, true, true, Set.of(new UUID(1, 5)), input.size()));
+        }
+        ledger.restore(42, input);
+        var frozen = ledger.snapshot();
+        var action = new Action(new UUID(2, 9), 100, order.get(2), Cause.GUARD_HURT);
+        ledger.apply(action, 100, RULES, "Village").orElseThrow();
+        var visited = new LinkedHashMap<Pair, Entry>();
+        ledger.visit(visited::put);
+        assertEquals(order, List.copyOf(visited.keySet()));
+        assertEquals(input, frozen);
+        assertEquals(4, ledger.size());
+        assertEquals(ledger.snapshot(), visited);
+        var restored = new Reputation();
+        restored.restore(ledger.sequence(), visited);
+        assertTrue(restored.apply(action, 100, RULES, "Village").isEmpty());
+        assertEquals(2, restored.snapshot().get(action.pair()).remainder());
+        assertEquals(43, restored.sequence());
+    }
 }
