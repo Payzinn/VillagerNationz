@@ -108,7 +108,10 @@ public final class Population {
     public void trackFromFounding(SettlementId id) {
         var census = groups.get(id);
         if (census == null || census.recorded < 3) throw new IllegalArgumentException("Missing founding roster");
-        census.trackedFromFounding = true;
+        if (!census.trackedFromFounding) {
+            census.trackedFromFounding = true;
+            dirty.run();
+        }
     }
 
     public void restoreEmpty(SettlementId id, long tick) {

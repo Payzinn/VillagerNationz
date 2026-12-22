@@ -14,7 +14,11 @@ public interface WorldRepository {
         return registry().map(SettlementRegistry::snapshot);
     }
 
-    /** Called on the server thread after a successful insertion. */
+    enum Change { SETTLEMENT, TERRITORY, POPULATION, DIPLOMACY, REPUTATION }
+
+    default void markChanged(Change change) { markChanged(); }
+
+    /** Conservative invalidation for replacement or unclassified changes. */
     void markChanged();
 
     /** Atomically replace a validated snapshot, marking only actual changes dirty. */

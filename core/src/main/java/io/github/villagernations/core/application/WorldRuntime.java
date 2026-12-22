@@ -160,7 +160,7 @@ public final class WorldRuntime implements AutoCloseable {
         var committed = new java.util.ArrayList<DiplomaticEvent>();
         var aligned = new java.util.ArrayList<PlayerId>();
         int work = graph.tick(now, politics.get(), populationStore(), delay, this::active, committed::add, aligned::add, timeLeft);
-        if (work > 0) repository.markChanged();
+        if (work > 0) repository.markChanged(WorldRepository.Change.DIPLOMACY);
         aligned.forEach(alignmentListener);
         committed.forEach(diplomaticEvents);
         return work;
@@ -171,11 +171,11 @@ public final class WorldRuntime implements AutoCloseable {
         var state = registry();
         if (action.tick() != tick() || state.find(action.pair().settlement()).isEmpty()) return Optional.empty();
         boolean aligned = state.diplomacy().beforeAction(action.pair().player());
-        if (aligned) repository.markChanged();
+        if (aligned) repository.markChanged(WorldRepository.Change.DIPLOMACY);
         var change = state.find(action.pair().settlement()).flatMap(v ->
             state.reputation().apply(action, tick(), rules.get(), v.name()));
         change.ifPresent(value -> {
-            repository.markChanged();
+            repository.markChanged(WorldRepository.Change.REPUTATION);
             state.diplomacy().distribute(value, politics.get(), this::active);
             changes.accept(value);
         });
@@ -214,7 +214,7 @@ public final class WorldRuntime implements AutoCloseable {
     }
 
     private void announce(SettlementView view) {
-        repository.markChanged();
+        repository.markChanged(WorldRepository.Change.SETTLEMENT);
         events.accept(new SettlementRegistered(view.id(), view.details().orElseThrow().origin()));
     }
 
@@ -238,7 +238,7 @@ public final class WorldRuntime implements AutoCloseable {
             Function<ChunkKey, Optional<Territories.Evidence>> survey, BooleanSupplier timeLeft) {
         int work = registry().territories().tick(tick(), grace, interval, expand,
             populationStore()::census, survey, timeLeft);
-        if (work > 0) repository.markChanged();
+        if (work > 0) repository.markChanged(WorldRepository.Change.TERRITORY);
         return work;
     }
 
