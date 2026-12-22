@@ -208,10 +208,20 @@ public final class PopulationGameTests {
     @GameTest(template = "district", batch = "founding")
     public static void occupiedBedsAndFormation(GameTestHelper helper) {
         var level = helper.getLevel();
+        // A previous batch can leave AI just outside the structure. A foreign HOME
+        // in the survey box vetoes even an empty bed claimed by a founder.
         var bell = buildVillage(helper);
+        var survey = new net.minecraft.world.phys.AABB(bell).inflate(16, 2, 16);
         helper.runAfterDelay(3, () -> {
-            // Keep the fixture independent of AI wandering in from previous batches. A founding
-            // villager may already own a HOME ticket even though the bed is physically empty.
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    helper.assertTrue(level.getChunkSource().getChunkNow((bell.getX() >> 4) + x,
+                        (bell.getZ() >> 4) + z) != null, "Incomplete founding survey");
+                }
+            }
+            // Clear only the interior of this dedicated test structure, before spawning the roster.
+            level.getEntitiesOfClass(net.minecraft.world.entity.npc.Villager.class, survey)
+                .forEach(v -> v.discard());
             var people = List.of(helper.spawn(EntityType.VILLAGER, 18, 2, 18),
                 helper.spawn(EntityType.VILLAGER, 19, 2, 18), helper.spawn(EntityType.VILLAGER, 20, 2, 18));
             for (int i = 0; i < people.size(); i++) {
@@ -230,6 +240,9 @@ public final class PopulationGameTests {
                 people.forEach(v -> tracker.join(v, false, 1));
                 var head = bell.south(2);
 
+                helper.assertTrue(level.getEntitiesOfClass(net.minecraft.world.entity.npc.Villager.class, survey)
+                    .containsAll(people), "Founders not visible in loaded survey");
+                helper.assertTrue(level.getBlockState(bell).is(Blocks.BELL), "Missing founding bell");
                 tracker.tick(level, 1, 1200);
                 helper.assertTrue(people.stream().allMatch(v -> Founding.free(runtime.queries().representation(v.getUUID()))), "Missing candidate residents");
                 clock[0]++;
