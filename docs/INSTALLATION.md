@@ -20,9 +20,15 @@
 
 Остановите сервер или выйдите из мира. Сохраните копию всей папки мира вместе с данными сущностей. Проверьте новую версию на копии, особенно при смене генератора деревень.
 
-В `master` используется формат 7. Тестовая сборка читает форматы 1–8 и обновляет данные до формата 9. Из формата 8 переносятся договоры и прогресс незавершённого сближения репутации. Сохраняются территории, население, защитники и репутация. Дипломатические связи появятся по мере знакомства. Стражники и големы учитываются при загрузке их местности. Поселения с известным центром могут ожидать свободного участка. Ранние сборки формата 5 не читают территории с альтернативным стартом. Старые записи без координат сохраняются без территории. Перепись при переходе с форматов 1–3 остаётся неполной. Для возврата к предыдущей сборке восстановите исходную копию мира.
+В `master` используется формат 7. Тестовая сборка читает форматы 1–9 и при первой успешной записи обновляет реестр до формата 10. Из форматов 8 и 9 переносятся договоры и прогресс незавершённых сближений репутации. Сохраняются территории, население, защитники и репутация. Дипломатические связи появятся по мере знакомства. Стражники и големы учитываются при загрузке их местности. Поселения с известным центром могут ожидать свободного участка. Ранние сборки формата 5 не читают территории с альтернативным стартом. Старые записи без координат сохраняются без территории. Перепись при переходе с форматов 1–3 остаётся неполной. Для возврата к предыдущей сборке восстановите исходную копию мира.
 
-Если реестр недоступен, проверьте версию сборки и `logs/latest.log`. Сохраните файл `data/villagernations.dat` в папке мира. Его удаление приведёт к потере записей.
+### Резервные копии и восстановление
+
+Реестр хранится в `data/villagernations.dat` внутри папки мира. При замене файла сервер оставляет предыдущее поколение в `data/villagernations.dat_old`. Формат 10 использует несжатый NBT. Оставьте место для обоих файлов и временных копий. Хранилище должно поддерживать атомарную замену файла в одном каталоге. При большой истории игроков сохранение может занимать заметную часть серверного тика.
+
+Если реестр недоступен или запись завершилась ошибкой, остановите сервер. Сохраните отдельно всю папку мира, включая оба поколения и временные файлы. Проверьте версию мода, свободное место, права записи и `logs/latest.log`. Сервер не заменит повреждённый реестр пустым и не откатит его автоматически.
+
+Безопаснее всего восстановить полную копию мира той же версии. Если такой копии нет, на отдельном дубликате мира при остановленном сервере скопируйте исправный `villagernations.dat_old` поверх `villagernations.dat`. Проверьте [реестр и территории](COMMANDS.md), жителей и оценки, сохраните мир и перезапустите его. Данные реестра могут отставать от состояния чанков и сущностей. Для возврата к старой сборке используйте полную копию до обновления.
 
 ## English
 
@@ -44,6 +50,12 @@ The `master` branch includes reputation, defenders and colored belts. Build `fea
 
 Stop the server or leave the world. Back up the entire world folder, including entity data. Try the update on a copy first, especially if you're changing village generators.
 
-The `master` branch uses format 7. The test build reads formats 1–8 and upgrades them to format 9, preserving territories, residents, defenders and reputation. Treaties and in-progress reputation adjustments carry over from format 8. Diplomatic ties appear as villages meet. Guards and golems enter the registry as their areas load. Settlements with known centers may have to wait for land. Earlier format 5 builds cannot read territories with alternative starts. Older entries without coordinates keep their identity but receive no land. Censuses from formats 1–3 remain incomplete. To downgrade, restore the original world backup.
+The `master` branch uses format 7. The test build reads formats 1–9 and upgrades the registry to format 10 on the first successful save, preserving territories, residents, defenders and reputation. Treaties and in-progress reputation adjustments carry over from formats 8 and 9. Diplomatic ties appear as villages meet. Guards and golems enter the registry as their areas load. Settlements with known centers may have to wait for land. Earlier format 5 builds cannot read territories with alternative starts. Older entries without coordinates keep their identity but receive no land. Censuses from formats 1–3 remain incomplete. To downgrade, restore the original world backup.
 
-If the registry is unavailable, check your build and `logs/latest.log`. Keep `data/villagernations.dat` in the world folder. Deleting it would discard the records.
+### Backups and recovery
+
+The registry lives in `data/villagernations.dat` inside the world folder. When replacing it, the server keeps the previous generation in `data/villagernations.dat_old`. Format 10 uses uncompressed NBT. Allow space for both files and temporary copies. Storage must support atomic file replacement within one directory. A large player history can take a substantial part of a server tick to save.
+
+If the registry is unavailable or a write fails, stop the server. Preserve the entire world folder separately, including both generations and temporary files. Check the mod version, free disk space, write permissions and `logs/latest.log`. The server will neither replace a damaged registry with an empty one nor roll back automatically.
+
+Prefer a complete world backup from the same version. If none exists, work on a separate duplicate with the server stopped. Copy a known good `villagernations.dat_old` over `villagernations.dat`. Check [the registry and territories](COMMANDS.md), residents and standings, then save and restart. Registry data may be older than chunks and entities. For a downgrade, restore the full pre-upgrade backup.

@@ -42,6 +42,8 @@
 
 ### Диагностика
 
+После обновления проверьте версию 10 через `/vn validate`, затем выполните `/vn territory validate` и `/vn diplomacy debug`. Команда `/save-all flush` ждёт записи изменённого реестра. При ошибке проверьте серверный журнал и следуйте [инструкции по восстановлению](INSTALLATION.md#резервные-копии-и-восстановление).
+
 - `/vn validate` проверяет реестр на повторяющиеся идентификаторы поселений и сообщает версию формата сохранения. Данные не меняются.
 - `/vn debug` включает запись результата проверки в серверный журнал на уровне DEBUG. Выполните `/vn validate`, затем повторите `/vn debug` для отключения. При остановке сервера этот режим сбрасывается.
 
@@ -86,6 +88,8 @@ Use IDs from `/vn settlement list`. Only the operator who issued the command rec
 The queue includes future checks. Only checks past their scheduled tick count as overdue. Contacts include historical ties. Retired centers have no next check. A player can appear in both ledgers and still receives the adjustment only once.
 
 ### Diagnostics
+
+After updating, check for version 10 with `/vn validate`, then run `/vn territory validate` and `/vn diplomacy debug`. The `/save-all flush` command waits for a changed registry to be written. On failure check the server log and follow the [recovery instructions](INSTALLATION.md#backups-and-recovery).
 
 - `/vn validate` checks for duplicate settlement IDs and reports the save format version without changing the data.
 - `/vn debug` enables DEBUG logging of validation results on the server. Run `/vn validate`, then use `/vn debug` again to switch logging off. The setting resets when the server stops.
