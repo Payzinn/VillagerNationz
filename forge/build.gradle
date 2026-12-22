@@ -128,7 +128,7 @@ processResources {
 tasks.named('jar', Jar) {
     from project(':api').sourceSets.main.output
     from project(':core').sourceSets.main.output
-    exclude 'io/github/villagernations/forge/gametest/**'
+    exclude 'io/github/villagernations/forge/gametest/**', '**/*GameTest*.class'
 
     manifest {
         attributes([

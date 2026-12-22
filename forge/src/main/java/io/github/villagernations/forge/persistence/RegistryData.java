@@ -9,8 +9,11 @@ import io.github.villagernations.api.model.SettlementView;
 import io.github.villagernations.api.model.WorldSnapshot;
 import io.github.villagernations.core.port.WorldRepository;
 import io.github.villagernations.core.domain.SettlementRegistry;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtUtils;
 import java.util.ArrayList;
 import io.github.villagernations.core.domain.Population;
 import java.util.Optional;
@@ -23,15 +26,27 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /** Canonical overworld registry shared by all dimensions of one server. */
 public final class RegistryData extends SavedData implements WorldRepository {
-    public static final int SCHEMA_VERSION = 9;
+    public static final int SCHEMA_VERSION = 10;
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(RegistryData.class);
     private static final String KEY = "villagernations";
     private SettlementRegistry state;
     private Population residents;
+    private final RegistryFile file;
+
+    public RegistryData() { this(new RegistryFile()); }
+
+    RegistryData(RegistryFile file) { this.file = file; }
+
+    private RegistrySections sections = new RegistrySections();
+    private long generation;
+    private long changes;
+    private boolean opened;
+    private boolean writing;
 
     @Override
     public Population population() {
         if (residents == null) {
-            residents = new Population(state.worldId(), id -> state.find(id).isPresent(), this::markChanged);
+            residents = new Population(state.worldId(), id -> state.find(id).isPresent(), () -> markChanged(Change.POPULATION));
         }
         return residents;
     }
@@ -39,15 +54,27 @@ public final class RegistryData extends SavedData implements WorldRepository {
     public static RegistryData open(MinecraftServer server) {
         var storage = server.overworld().getDataStorage();
         var existing = storage.get(RegistryData::decode, KEY);
-        if (existing != null) return existing;
+
 
         // DimensionDataStorage also returns null after a decode or IO failure.
         // Never let computeIfAbsent replace an unreadable or newer file.
         var file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(KEY + ".dat");
-        if (!Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
+        if (existing != null) {
+            if (!existing.opened) {
+                try {
+                    existing.file.loaded(file);
+                    existing.opened = true;
+                } catch (IOException failure) {
+                    throw new IllegalStateException("Cannot verify loaded registry", failure);
+                }
+            }
+            return existing;
+        }
+        if (!RegistryFile.absent(file)) {
             throw new IllegalStateException("Cannot safely open existing registry");
         }
         var fresh = new RegistryData();
+        fresh.opened = true;
         storage.set(KEY, fresh);
         return fresh;
     }
@@ -56,6 +83,13 @@ public final class RegistryData extends SavedData implements WorldRepository {
         int version = tag.getInt("schemaVersion");
         if (!tag.contains("schemaVersion", Tag.TAG_INT) || version < 1 || version > SCHEMA_VERSION) {
             throw new IllegalArgumentException("Unsupported or missing registry schema");
+        }
+        long generation = 0;
+        if (version == SCHEMA_VERSION) {
+            generation = tag.getLong("generation");
+            tag = RegistrySections.unpack(tag);
+        } else if (tag.contains("generation") || tag.contains("ledger") || tag.contains("checksum")) {
+            throw new IllegalArgumentException("Invalid legacy manifest");
         }
         if (!tag.hasUUID("worldId") || !tag.contains("createdAtTick", Tag.TAG_LONG)
                 || !(tag.get("settlements") instanceof ListTag entries)
@@ -121,10 +155,12 @@ public final class RegistryData extends SavedData implements WorldRepository {
                 population.restoreEmpty(views.get(i).id(), entry.getLong("emptySince"));
             }
         }
-        if (version >= 6) ReputationTags.read(tag, result.state, version);
+        if (version == SCHEMA_VERSION) ReputationCodec.decode(tag.getByteArray("ledger"), result.state);
+        else if (version >= 6) ReputationTags.read(tag, result.state, version);
         if (version < 8 && tag.contains("diplomacy")) throw new IllegalArgumentException("Unexpected diplomacy");
         if (version >= 8) DiplomacyTags.read(tag, result.state.diplomacy(), version, result.population());
-        if (version < SCHEMA_VERSION) result.setDirty();
+        result.generation = generation;
+        result.setDirty(version < SCHEMA_VERSION);
         return result;
     }
 
@@ -158,8 +194,23 @@ public final class RegistryData extends SavedData implements WorldRepository {
     }
 
     @Override
+    public void setDirty(boolean dirty) {
+        if (dirty) markChanged();
+        else super.setDirty(false);
+    }
+
+    @Override
     public void markChanged() {
-        setDirty();
+        sections = new RegistrySections();
+        changes++;
+        super.setDirty(true);
+    }
+
+    @Override
+    public void markChanged(Change change) {
+        sections.invalidate(change);
+        changes++;
+        super.setDirty(true);
     }
 
     @Override
@@ -177,14 +228,48 @@ public final class RegistryData extends SavedData implements WorldRepository {
             }
             state = new SettlementRegistry(next);
             residents = null;
-            setDirty();
+            markChanged();
         }
     }
 
     @Override
     public CompoundTag save(CompoundTag tag) {
+        // A caller can mutate its tag freely. Never lend it the file writer's cache.
+        return tag.merge(new RegistrySections().pack(this, generation));
+    }
+
+    @Override
+    public void save(File target) {
+        if (!isDirty()) return;
+        if (writing) throw new IllegalStateException("Concurrent registry save");
+        writing = true;
+        long captured = changes;
+        long start = System.nanoTime();
+        try {
+            long next = Math.incrementExact(generation);
+            var root = new CompoundTag();
+            root.put("data", sections.pack(this, next));
+            NbtUtils.addCurrentDataVersion(root);
+            if (captured != changes) {
+                sections = new RegistrySections();
+                throw new IllegalStateException("Registry changed during capture");
+            }
+            long prepared = System.nanoTime();
+            file.publish(target.toPath(), out -> NbtIo.write(root, out));
+            generation = next;
+            if (captured == changes) setDirty(false);
+            LOG.debug("Registry generation {} prepared in {} us, published in {} us", next,
+                (prepared - start) / 1000, (System.nanoTime() - prepared) / 1000);
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Registry save failed, check disk and previous generation", failure);
+        } finally {
+            writing = false;
+        }
+    }
+
+    CompoundTag sites() {
+        var tag = new CompoundTag();
         var snapshot = load().orElseThrow();
-        tag.putInt("schemaVersion", SCHEMA_VERSION);
         tag.putUUID("worldId", snapshot.worldId());
         tag.putLong("createdAtTick", snapshot.createdAtTick());
         var entries = new ListTag();
@@ -203,6 +288,11 @@ public final class RegistryData extends SavedData implements WorldRepository {
             entries.add(entry);
         }
         tag.put("settlements", entries);
+        return tag;
+    }
+
+    CompoundTag people() {
+        var tag = new CompoundTag();
         var people = new ListTag();
         for (var row : population().snapshot()) {
             var person = new CompoundTag();
@@ -214,8 +304,6 @@ public final class RegistryData extends SavedData implements WorldRepository {
             people.add(person);
         }
         tag.put("population", people);
-        ReputationTags.write(tag, state.reputation());
-        DiplomacyTags.write(tag, snapshot, state.diplomacy());
         return tag;
     }
 }

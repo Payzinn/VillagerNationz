@@ -1,5 +1,7 @@
 package io.github.villagernations.forge.gametest;
 
+import static io.github.villagernations.forge.persistence.RegistryGameTests.legacy;
+
 import io.github.villagernations.api.model.*;
 import io.github.villagernations.core.application.WorldRuntime;
 import io.github.villagernations.core.domain.*;
@@ -78,7 +80,7 @@ public final class DiplomacyGameTests {
             r.record(new Action(new UUID(8, 2), 0, new Pair(new PlayerId(new UUID(41, 6)), b.settlement()),
                 Cause.CURE)).orElseThrow();
         }
-        var v7 = data.save(new CompoundTag());
+        var v7 = legacy(data);
         v7.putInt("schemaVersion", 7);
         v7.remove("diplomacy");
         v7.getList("reputations", Tag.TAG_COMPOUND).forEach(tag -> ((CompoundTag) tag).remove("remainder"));
@@ -97,7 +99,8 @@ public final class DiplomacyGameTests {
             r.record(new Action(new UUID(8, 3), time[0], a, Cause.EMERALD)).orElseThrow();
             h.assertTrue(points(r, a) == -17 && points(r, b) == -2, "Action preceded initial adjustment");
         }
-        var pending = current.save(new CompoundTag());
+        var currentTag = current.save(new CompoundTag());
+        var pending = legacy(current);
         var damaged = pending.copy();
         damaged.getCompound("diplomacy").putLong("unsupported", 1);
         reject(h, damaged);
@@ -118,7 +121,7 @@ public final class DiplomacyGameTests {
         var preserved = v8.copy();
         var migrated8 = RegistryData.decode(v8);
         h.assertTrue(migrated8.isDirty() && preserved.equals(v8)
-            && pending.equals(migrated8.save(new CompoundTag())), "Legacy alignment migration lost progress");
+            && currentTag.equals(migrated8.save(new CompoundTag())), "Legacy alignment migration lost progress");
         damaged = v8.copy();
         damaged.getCompound("diplomacy").getCompound("alignment").putUUID("token", new UUID(88, 123));
         reject(h, damaged);
@@ -149,6 +152,7 @@ public final class DiplomacyGameTests {
         }
         h.assertTrue(source.getLoadedChunksCount() == loaded && source.getChunkNow(600000, -600000) == null
             && source.getChunkNow(600004, -600000) == null, "Diplomacy touched terrain");
+        saved = legacy(resumed);
         damaged = saved.copy();
         damaged.getList("reputations", Tag.TAG_COMPOUND).getCompound(0).putInt("remainder", -100);
         reject(h, damaged);

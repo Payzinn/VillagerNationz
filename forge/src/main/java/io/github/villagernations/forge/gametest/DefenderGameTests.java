@@ -1,5 +1,7 @@
 package io.github.villagernations.forge.gametest;
 
+import static io.github.villagernations.forge.persistence.RegistryGameTests.legacy;
+
 import com.mojang.authlib.GameProfile;
 import io.github.villagernations.api.model.*;
 import io.github.villagernations.core.application.WorldRuntime;
@@ -82,7 +84,7 @@ public final class DefenderGameTests {
         try (var runtime = new WorldRuntime(data, level::getGameTime, UUID::randomUUID)) {
             var tracker = new Residents(runtime);
             id = village(data, pos);
-            var old = data.save(new CompoundTag());
+            var old = legacy(data);
             old.putInt("schemaVersion", 6);
             old.remove("diplomacy");
             var migrated = RegistryData.decode(old);

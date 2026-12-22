@@ -1,5 +1,7 @@
 package io.github.villagernations.forge.gametest;
 
+import static io.github.villagernations.forge.persistence.RegistryGameTests.legacy;
+
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.villagernations.api.ApiModule;
 import io.github.villagernations.api.model.SettlementId;
@@ -142,6 +144,7 @@ public final class BootstrapGameTests {
                 helper.assertTrue(restart.queries().centeredIn(view.details().orElseThrow().centerChunk())
                     .equals(List.of(view)), "Center index missing");
             }
+            encoded = legacy(data);
             var records = encoded.getList("settlements", Tag.TAG_COMPOUND);
             var duplicate = records.getCompound(1).copy();
             duplicate.putUUID("id", new UUID(7, 8));
@@ -205,7 +208,7 @@ public final class BootstrapGameTests {
                 runtime.populationStore().join(new UUID(72, i), java.util.Optional.empty(), java.util.Optional.of(id));
             }
         }
-        var previous = data.save(new CompoundTag());
+        var previous = legacy(data);
         previous.putInt("schemaVersion", 4);
         previous.remove("diplomacy");
         previous.getList("settlements", Tag.TAG_COMPOUND).getCompound(0).remove("territory");
@@ -231,6 +234,7 @@ public final class BootstrapGameTests {
             helper.assertTrue(runtime.validTerritories() && source.getLoadedChunksCount() == before
                 && source.getChunkNow(key.chunkX(), key.chunkZ()) == null, "Terrain access during simulation");
         }
+        saved = legacy(migrated);
         var tag = saved.getList("settlements", Tag.TAG_COMPOUND).getCompound(0).getCompound("territory");
         helper.assertTrue(!tag.contains("alternateStart"), "Changed original schema 5 layout");
         tag.putIntArray("chunks", new int[]{key.chunkX() + 1, key.chunkZ()});

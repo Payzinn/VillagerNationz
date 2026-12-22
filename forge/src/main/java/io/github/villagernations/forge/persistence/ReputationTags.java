@@ -10,29 +10,6 @@ import net.minecraft.nbt.*;
 final class ReputationTags {
     private ReputationTags() {}
 
-    static void write(CompoundTag root, Reputation ledger) {
-        root.putLong("reputationSequence", ledger.sequence());
-        var rows = new ListTag();
-        ledger.snapshot().entrySet().forEach(e -> {
-                var tag = new CompoundTag();
-                var value = e.getValue();
-                tag.putUUID("player", e.getKey().player().value());
-                tag.putUUID("settlement", e.getKey().settlement().value());
-                tag.putInt("score", value.score());
-                tag.putInt("remainder", value.remainder());
-                tag.putLong("tick", value.tick());
-                tag.putInt("trades", value.trades());
-                tag.putInt("gifts", value.gifts());
-                tag.putBoolean("cured", value.cured());
-                tag.putBoolean("defended", value.defended());
-                var events = new ListTag();
-                value.events().stream().sorted().forEach(id -> events.add(NbtUtils.createUUID(id)));
-                tag.put("events", events);
-                rows.add(tag);
-            });
-        root.put("reputations", rows);
-    }
-
     private static boolean flag(CompoundTag tag, String key) {
         if (!tag.contains(key, Tag.TAG_BYTE) || (tag.getByte(key) & ~1) != 0) {
             throw new IllegalArgumentException("Invalid reputation flag");

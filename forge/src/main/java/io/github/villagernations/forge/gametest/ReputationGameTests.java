@@ -1,5 +1,7 @@
 package io.github.villagernations.forge.gametest;
 
+import static io.github.villagernations.forge.persistence.RegistryGameTests.legacy;
+
 import com.mojang.authlib.GameProfile;
 import io.github.villagernations.api.model.*;
 import io.github.villagernations.core.application.WorldRuntime;
@@ -62,7 +64,7 @@ public final class ReputationGameTests {
             id = village(runtime);
             runtime.updateTerritories(0, 200, false, k -> Optional.empty(), () -> true);
         }
-        var previous = data.save(new CompoundTag());
+        var previous = legacy(data);
         previous.putInt("schemaVersion", 5);
         previous.remove("diplomacy");
         previous.remove("reputations");
@@ -87,6 +89,7 @@ public final class ReputationGameTests {
                 && session.record(new Action(new UUID(4, 2), 20, key, Cause.EMERALD)).isEmpty()
                 && !reload.isDirty(), "Score, duplicate guard or gift limit lost");
         }
+        tag = legacy(migrated);
         var rows = tag.getList("reputations", Tag.TAG_COMPOUND);
         rows.add(rows.getCompound(0).copy());
         try {

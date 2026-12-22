@@ -1,5 +1,7 @@
 package io.github.villagernations.forge.gametest;
 
+import static io.github.villagernations.forge.persistence.RegistryGameTests.legacy;
+
 import io.github.villagernations.api.model.*;
 import io.github.villagernations.core.application.WorldRuntime;
 import io.github.villagernations.core.domain.Territories;
@@ -147,7 +149,7 @@ public final class PopulationGameTests {
         try (var runtime = new WorldRuntime(source, () -> 1, UUID::randomUUID)) {
             var site = new VillageSite(new ChunkKey("test:world", 1, 2), "minecraft:village_plains", 0, 64, 0);
             var owner = runtime.observe(site).orElseThrow().id();
-            var old = source.save(new CompoundTag());
+            var old = legacy(source);
             old.putInt("schemaVersion", 2);
             old.remove("diplomacy");
             old.remove("population");
@@ -165,7 +167,7 @@ public final class PopulationGameTests {
             var partial = dead.population().census(owner);
             helper.assertTrue(partial.emptySince().isEmpty() && !partial.trackedFromFounding()
                 && partial.status(99999, 0) == PopulationView.Status.INCOMPLETE, "Partial site released");
-            var v3 = dead.save(new CompoundTag());
+            var v3 = legacy(dead);
             v3.putInt("schemaVersion", 3);
             v3.remove("diplomacy");
             v3.getList("settlements", Tag.TAG_COMPOUND).getCompound(0).putLong("emptySince", 10);
@@ -178,6 +180,7 @@ public final class PopulationGameTests {
             helper.assertTrue(reopened.population().census(owner).unloaded() == 1
                 && reopened.population().entity(late).orElseThrow().settlement().equals(arrival.settlement()),
                 "Late population lost after restart");
+            saved = legacy(migrated);
             var rows = saved.getList("population", Tag.TAG_COMPOUND);
             rows.add(rows.getCompound(0).copy());
             try {

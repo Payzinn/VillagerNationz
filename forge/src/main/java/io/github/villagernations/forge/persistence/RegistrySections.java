@@ -1,0 +1,115 @@
+package io.github.villagernations.forge.persistence;
+
+import io.github.villagernations.core.port.WorldRepository.Change;
+import java.io.*;
+import java.util.Set;
+import java.util.zip.CRC32C;
+import net.minecraft.nbt.*;
+
+/** Private per-world buffers. Only a detached copy may escape to a caller of save(CompoundTag). */
+final class RegistrySections {
+    private static final Set<String> KEYS = Set.of("schemaVersion", "generation", "sites", "people", "politics",
+        "ledger", "checksum");
+    private byte[] sites;
+    private byte[] people;
+    private byte[] politics;
+    private byte[] ledger;
+    private long sequence = -1;
+
+    void invalidate(Change change) {
+        switch (change) {
+            case SETTLEMENT -> { sites = null; politics = null; }
+            case POPULATION -> { sites = null; people = null; } // Coverage and emptySince live on the site.
+            case TERRITORY -> sites = null;
+            case DIPLOMACY -> politics = null;
+            case REPUTATION -> ledger = null;
+        }
+    }
+
+    private static byte[] encode(CompoundTag tag) {
+        try {
+            var bytes = new ByteArrayOutputStream();
+            NbtIo.write(tag, new DataOutputStream(bytes));
+            return bytes.toByteArray();
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Cannot encode registry section", failure);
+        }
+    }
+
+    private static CompoundTag read(byte[] bytes) {
+        try (var in = new DataInputStream(new ByteArrayInputStream(bytes))) {
+            var tag = NbtIo.read(in);
+            if (in.available() != 0) throw new IllegalArgumentException("Trailing section data");
+            return tag;
+        } catch (IOException failure) {
+            throw new IllegalArgumentException("Cannot decode registry section", failure);
+        }
+    }
+
+    private static void number(CRC32C crc, long value) {
+        for (int shift = 56; shift >= 0; shift -= 8) crc.update((int) (value >>> shift));
+    }
+
+    private long checksum(long generation) {
+        var crc = new CRC32C();
+        number(crc, RegistryData.SCHEMA_VERSION);
+        number(crc, generation);
+        for (byte[] bytes : new byte[][]{sites, people, politics, ledger}) {
+            number(crc, bytes.length);
+            crc.update(bytes, 0, bytes.length);
+        }
+        return crc.getValue();
+    }
+
+    CompoundTag pack(RegistryData data, long generation) {
+        var registry = data.registry().orElseThrow();
+        if (sites == null) sites = encode(data.sites());
+        if (people == null) people = encode(data.people());
+        if (politics == null) {
+            var graph = new CompoundTag();
+            DiplomacyTags.write(graph, registry.snapshot(), registry.diplomacy());
+            politics = encode(graph);
+        }
+        // A diplomacy page can also change many scores, or advance cursors without touching any.
+        if (ledger == null || sequence != registry.reputation().sequence()) {
+            ledger = ReputationCodec.encode(registry.reputation());
+            sequence = registry.reputation().sequence();
+        }
+        var result = new CompoundTag();
+        result.putInt("schemaVersion", RegistryData.SCHEMA_VERSION);
+        result.putLong("generation", generation);
+        result.putByteArray("sites", sites);
+        result.putByteArray("people", people);
+        result.putByteArray("politics", politics);
+        result.putByteArray("ledger", ledger);
+        result.putLong("checksum", checksum(generation));
+        return result;
+    }
+
+    static CompoundTag unpack(CompoundTag root) {
+        if (!KEYS.equals(root.getAllKeys()) || !root.contains("generation", Tag.TAG_LONG)
+                || root.getLong("generation") < 0 || !root.contains("checksum", Tag.TAG_LONG)) {
+            throw new IllegalArgumentException("Invalid registry manifest");
+        }
+        var parts = new RegistrySections();
+        parts.sites = root.getByteArray("sites");
+        parts.people = root.getByteArray("people");
+        parts.politics = root.getByteArray("politics");
+        parts.ledger = root.getByteArray("ledger");
+        if (parts.checksum(root.getLong("generation")) != root.getLong("checksum")) {
+            throw new IllegalArgumentException("Damaged or inconsistent registry generation");
+        }
+        var result = read(parts.sites);
+        var census = read(parts.people);
+        var graph = read(parts.politics);
+        if (!result.getAllKeys().equals(Set.of("worldId", "createdAtTick", "settlements"))
+                || !census.getAllKeys().equals(Set.of("population"))
+                || !graph.getAllKeys().equals(Set.of("diplomacy"))) {
+            throw new IllegalArgumentException("Unexpected registry section");
+        }
+        result.put("population", census.get("population"));
+        result.put("diplomacy", graph.get("diplomacy"));
+        result.putByteArray("ledger", parts.ledger);
+        return result;
+    }
+}
