@@ -34,6 +34,8 @@ Forge создаёт файлы конфигурации при первом з�
 
 | Параметр | По умолчанию | Диапазон | Значение |
 |---|---:|---:|---|
+| `factionsEnabled` | true | true/false | Образование государств, общая политика и передача внутри государства |
+| `factionReputationPercent` | 75 | 0–100 | Доля изменения для других участников того же государства |
 | `diplomacyRadius` | 1024 | 1–2048 | Радиус знакомства |
 | `diplomacyIntervalTicks` | 48000 | 200–2400000 | Интервал дипломатии |
 | `allianceReputationPercent` | 50 | 0–100 | Передача репутации |
@@ -44,7 +46,9 @@ Forge создаёт файлы конфигурации при первом з�
 | `refusalCooldownCycles` | 2 | 1–100 | Пауза после отказа |
 | `treatyCooldownCycles` | 4 | 1–100 | Срок договора и пауза после разрыва |
 
-Знакомство в пределах радиуса автоматическое. Посланник может познакомить деревню с соседями на расстоянии до двух радиусов. У поселения бывает до восьми союзников. Первое соглашение сближает накопленные оценки игрока на 10% разницы с каждой стороны. Затем прямым союзникам передаётся доля фактического изменения. Доли очка копятся до целого со знаком. Они не расходуют дневные лимиты получателя. Значение `allianceReputationPercent = 0` отключает передачу новых изменений.
+Знакомство в пределах радиуса автоматическое. Посланник может познакомить деревню с соседями на расстоянии до двух радиусов. У поселения бывает до восьми союзников. Первое соглашение сближает накопленные оценки игрока на 10% разницы с каждой стороны. Затем прямым союзникам передаётся доля фактического изменения. Доли очка копятся до целого со знаком. Они не расходуют дневные лимиты получателя. Значение `allianceReputationPercent = 0` отключает передачу по прямому союзу.
+
+У членов одного государства действует только государственная ставка, даже если она меньше союзной или равна нулю. Договор между государствами сам по себе оценки не передаёт. При `factionsEnabled = false` сохраняются состав и договоры, приостанавливаются добровольные изменения и государственная ставка. Исчезнувшие поселения продолжают выбывать. После включения следующая проверка пройдёт через один интервал дипломатии.
 
 ### Защитники
 
@@ -110,6 +114,8 @@ In `serverconfig/villagernations-server.toml`, range is in blocks, the interval 
 
 | Setting | Default | Range | Meaning |
 |---|---:|---:|---|
+| `factionsEnabled` | true | true/false | Faction formation, shared politics and faction reputation sharing |
+| `factionReputationPercent` | 75 | 0–100 | Share of the change for other faction members |
 | `diplomacyRadius` | 1024 | 1–2048 | Contact radius |
 | `diplomacyIntervalTicks` | 48000 | 200–2400000 | Political interval |
 | `allianceReputationPercent` | 50 | 0–100 | Reputation sharing |
@@ -120,7 +126,9 @@ In `serverconfig/villagernations-server.toml`, range is in blocks, the interval 
 | `refusalCooldownCycles` | 2 | 1–100 | Refusal cooldown |
 | `treatyCooldownCycles` | 4 | 1–100 | Minimum treaty and breakup delay |
 
-Contact is automatic within range. An envoy can reach up to twice that distance. A village can have up to eight allies. The first treaty moves each village's existing reputation score for a player toward the other by 10% of the gap. Direct allies then receive a share of each actual change. Signed fractions accumulate until they reach a whole point. Shared changes do not use the recipient's daily limits. Set `allianceReputationPercent = 0` to stop sharing new changes.
+Contact is automatic within range. An envoy can reach up to twice that distance. A village can have up to eight allies. The first treaty moves each village's existing reputation score for a player toward the other by 10% of the gap. Direct allies then receive a share of each actual change. Signed fractions accumulate until they reach a whole point. Shared changes do not use the recipient's daily limits. Set `allianceReputationPercent = 0` to stop sharing via direct alliances.
+
+Members of the same faction use the faction rate alone, even if it is lower or zero. A treaty between factions does not share player scores. Setting `factionsEnabled = false` preserves membership and treaties, suspends voluntary transitions and disables the faction rate. Destroyed villages still leave. The next check runs one diplomatic interval after reactivation.
 
 ### Defenders
 

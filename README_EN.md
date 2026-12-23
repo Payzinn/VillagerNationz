@@ -4,7 +4,7 @@
 
 **Villager Nations** is a Minecraft Java Edition mod about villages growing into independent communities. Imagine trading with one village, falling out with another, then finding out the two have formed an alliance.
 
-**The mod is in development.** Villages have names, colors and borders. A colored belt shows which village a resident or guard belongs to. In the [test build](docs/INSTALLATION.md#choosing-a-build), villages can form and break alliances.
+**The mod is in development.** Villages have names, colors and borders. A colored belt shows which village a resident or guard belongs to. In the [test build](docs/INSTALLATION.md#choosing-a-build), allied villages can form factions.
 
 ## What you can try today
 
@@ -32,11 +32,17 @@ You and a friend can get different prices from the same villager. Each village s
 
 Harming villagers drives up prices and can make a village refuse to trade. Waiting won't repair your reputation. To make amends, hold an emerald or an emerald block in your main hand, sneak and right-click an adult villager. Donations earn only a few points per day.
 
-## Alliances in the test build
+## Alliances
 
 Villages meet their neighbors and send villagers as envoys. They can become friends or rivals while the world is running, even when you're far away. Allies keep their own land, residents and colors. When two villages first form an alliance, their opinions of you move a little closer together. Renewing the alliance won't repeat that adjustment.
 
-If you lose 20 reputation points in one village, each of its direct allies will deduct 10 points by default. Good deeds travel too. The news stops after one hop. When an alliance ends, both villages remember your past actions and judge new ones independently.
+If you lose 20 reputation points in one village, each direct ally outside its faction deducts 10 points by default. Good deeds travel too. The news stops after one hop.
+
+## Factions in the test build
+
+Longtime allies can found a faction and choose a capital. Other villages can join later. Members make foreign policy together and keep their own land, names and belt colors. A village can leave. The faction dissolves when fewer than two villages remain.
+
+Every member village hears about your actions. If you lose 20 points in one village, each other member deducts 15 by default, even if it is also a direct ally. You only pay that penalty once per village. A village remembers your reputation after it leaves.
 
 ## Defenders
 

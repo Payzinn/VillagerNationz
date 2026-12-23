@@ -40,9 +40,15 @@
 
 Назначения включают будущие проверки. Просрочены только те, чей срок уже прошёл. В счётчике знакомств остаются исторические контакты. У выбывших центров нет следующего срока. Один игрок может занимать позиции в обоих списках, но получает поправку один раз.
 
+### Государства
+
+- `/vn faction list` показывает до десяти государств и общее количество.
+- `/vn faction info <uuid>` показывает столицу, размер состава, население, число чанков и тик основания. Возьмите UUID государства из списка.
+- `/vn faction debug` показывает число государств, участников и внешних связей, просрочку в тиках, незавершённую работу и пропуски.
+
 ### Диагностика
 
-После обновления проверьте версию 10 через `/vn validate`, затем выполните `/vn territory validate` и `/vn diplomacy debug`. Команда `/save-all flush` ждёт записи изменённого реестра. При ошибке проверьте серверный журнал и следуйте [инструкции по восстановлению](INSTALLATION.md#резервные-копии-и-восстановление).
+После обновления проверьте версию 11 через `/vn validate`, затем выполните `/vn territory validate` и `/vn diplomacy debug`. Команда `/save-all flush` ждёт записи изменённого реестра. При ошибке проверьте серверный журнал и следуйте [инструкции по восстановлению](INSTALLATION.md#резервные-копии-и-восстановление).
 
 - `/vn validate` проверяет реестр на повторяющиеся идентификаторы поселений и сообщает версию формата сохранения. Данные не меняются.
 - `/vn debug` включает запись результата проверки в серверный журнал на уровне DEBUG. Выполните `/vn validate`, затем повторите `/vn debug` для отключения. При остановке сервера этот режим сбрасывается.
@@ -87,9 +93,15 @@ Use IDs from `/vn settlement list`. Only the operator who issued the command rec
 
 The queue includes future checks. Only checks past their scheduled tick count as overdue. Contacts include historical ties. Retired centers have no next check. A player can appear in both ledgers and still receives the adjustment only once.
 
+### Factions
+
+- `/vn faction list` shows up to ten factions and the total count.
+- `/vn faction info <uuid>` shows the capital, membership count, population, chunk count and founding tick. Use a faction UUID from the list.
+- `/vn faction debug` shows faction, member and foreign relation counts, ticks overdue, pending work and skipped cycles.
+
 ### Diagnostics
 
-After updating, check for version 10 with `/vn validate`, then run `/vn territory validate` and `/vn diplomacy debug`. The `/save-all flush` command waits for a changed registry to be written. On failure check the server log and follow the [recovery instructions](INSTALLATION.md#backups-and-recovery).
+After updating, check for version 11 with `/vn validate`, then run `/vn territory validate` and `/vn diplomacy debug`. The `/save-all flush` command waits for a changed registry to be written. On failure check the server log and follow the [recovery instructions](INSTALLATION.md#backups-and-recovery).
 
 - `/vn validate` checks for duplicate settlement IDs and reports the save format version without changing the data.
 - `/vn debug` enables DEBUG logging of validation results on the server. Run `/vn validate`, then use `/vn debug` again to switch logging off. The setting resets when the server stops.

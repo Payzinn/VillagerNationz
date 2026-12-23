@@ -4,7 +4,7 @@
 
 ## Русский
 
-В основной сборке доступен экспериментальный API 0.7 для чтения данных поселений. Он предназначен для доверенного серверного кода. Вызывайте его в основном потоке сервера. Проверяйте версию через `api.version()`. Версия API и формат сохранения меняются независимо.
+В основной сборке доступен экспериментальный API 0.8 для чтения данных поселений. Он предназначен для доверенного серверного кода. Вызывайте его в основном потоке сервера. Проверяйте версию через `api.version()`. Версия API и формат сохранения меняются независимо.
 
 ### Поиск поселения
 
@@ -44,7 +44,7 @@ API 0.6 добавляет обязательный метод `reputation(Playe
 
 ### Дипломатия в API 0.8
 
-Тестовая сборка добавляет три метода. Если вы реализуете интерфейс самостоятельно, обновите реализацию.
+Версия 0.8 добавляет три метода. Если вы реализуете интерфейс самостоятельно, обновите реализацию.
 
 - `relation(first, second)` возвращает `Optional<DiplomaticRelationView>` с парой в порядке UUID, `status()` и `score()`. Без одного из центров результат пуст. Для незнакомых поселений возвращается `UNKNOWN` и 0. Повтор одного ID вызывает `IllegalArgumentException`.
 - `allies(id)` возвращает неизменяемый список ID прямых действующих союзников.
@@ -54,13 +54,20 @@ API 0.6 добавляет обязательный метод `reputation(Playe
 
 Знакомство деревень не означает, что игрок их обнаружил. Не пересылайте ему скрытые связи или сведения об участниках.
 
+### Государства в API 0.9
+
+В тестовой сборке доступны три дополнительных метода. Существующие реализации интерфейса 0.8 могут наследовать их пустые ответы.
+
+- `faction(FactionId)` и `factionOf(SettlementId)` возвращают `Optional<FactionSnapshot>`. Снимок активного государства содержит `membership()` с ID, столицей и неизменяемым составом, название, RGB, тик основания, сумму населения и число чанков. После распада запрос по прежнему ID пуст.
+- `foreignRelation(a, b)` принимает два ID поселений. Результат `Optional<ForeignRelation>` описывает общую позицию их политических сторон. Поле `PoliticalSide.faction()` различает государство и независимую деревню. Для одной стороны или отсутствующего центра ответ пуст. Без известной связи статус равен `UNKNOWN`. Для прямого договора самих деревень используйте `relation(a, b)`.
+
 Изменение реестра через публичный API пока не поддерживается.
 
 ## English
 
 [Villager Nations](../README_EN.md) · [Русский](#русский)
 
-The main build provides experimental API 0.7 for read-only access to settlements from trusted server code. Call it on the server thread. Use `api.version()` to check the contract version. API and save format versions are independent.
+The main build provides experimental API 0.8 for read-only access to settlements from trusted server code. Call it on the server thread. Use `api.version()` to check the contract version. API and save format versions are independent.
 
 ### Looking up a settlement
 
@@ -100,7 +107,7 @@ API 0.6 requires `reputation(PlayerId, SettlementId)`. It returns an empty `Opti
 
 ### Diplomacy in API 0.8
 
-The test build adds three methods. Update any custom implementations of the interface.
+Version 0.8 adds three methods. Update any custom implementations of the interface.
 
 - `relation(first, second)` returns an `Optional<DiplomaticRelationView>` with a UUID-ordered pair, `status()` and `score()`. A missing center yields an empty result. Strangers return `UNKNOWN` and 0. Passing the same ID twice throws `IllegalArgumentException`.
 - `allies(id)` returns an immutable list of current direct ally IDs.
@@ -109,5 +116,12 @@ The test build adds three methods. Update any custom implementations of the inte
 After shutdown, queries on the old instance throw `IllegalStateException`. Obtain a fresh instance for the next server session. A retired center has no active allies and its relation to another known center returns `UNKNOWN`.
 
 Villages can meet before a player discovers them. Keep undiscovered ties and participants private.
+
+### Factions in API 0.9
+
+The test build adds three default methods. Existing implementations of the 0.8 interface may inherit their empty results.
+
+- `faction(FactionId)` and `factionOf(SettlementId)` return an `Optional<FactionSnapshot>`. An active faction snapshot includes `membership()` with the ID, capital and immutable membership set, plus name, RGB, founding tick, total population and chunk count. A dissolved faction's ID yields an empty result.
+- `foreignRelation(a, b)` takes two settlement IDs. Its `Optional<ForeignRelation>` describes the shared position of their political representatives. `PoliticalSide.faction()` distinguishes a faction from an independent village. The result is empty for a single side or missing center. The status is `UNKNOWN` when no relationship is known. Use `relation(a, b)` for the villages' own treaty.
 
 The public API doesn't support registry changes yet.
