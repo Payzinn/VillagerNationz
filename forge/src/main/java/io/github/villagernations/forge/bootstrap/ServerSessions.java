@@ -40,6 +40,8 @@ public final class ServerSessions {
                 settings::reputation, change -> LOGGER.debug("Reputation change committed #{}", change.sequence()));
             runtime.configureDiplomacy(settings::diplomacy, settings::graceTicks,
                 event -> LOGGER.trace("Diplomacy transition #{} {}", event.sequence(), event.kind().typeId()));
+            runtime.configureFactions(settings::factionsEnabled, settings::factionShare,
+                event -> LOGGER.trace("Faction transition #{} {}", event.sequence(), event.kind().typeId()));
             sessions.put(server, runtime);
             trackers.put(server, new Residents(runtime));
             reputations.put(server, new ReputationEvents(runtime, id -> server.getPlayerList().getPlayer(id)));

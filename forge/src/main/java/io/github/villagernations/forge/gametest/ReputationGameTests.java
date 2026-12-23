@@ -10,6 +10,7 @@ import io.github.villagernations.core.domain.Reputation.*;
 import io.github.villagernations.forge.VillagerNationsMod;
 import io.github.villagernations.forge.persistence.RegistryData;
 import io.github.villagernations.forge.reputation.*;
+import io.github.villagernations.forge.population.DefendResidents;
 import io.netty.buffer.Unpooled;
 import java.util.*;
 import java.util.concurrent.*;
@@ -448,6 +449,47 @@ public final class ReputationGameTests {
                 seller.discard();
             }
         }
+    }
+
+    @GameTest(template = ROOM)
+    public static void factionPenaltyClosesTradeAndAlertsDefenders(GameTestHelper h) {
+        var p = player(h, 14);
+        var data = new RegistryData();
+        long[] tick = {0};
+        try (var r = new WorldRuntime(data, () -> tick[0], () -> new UUID(58, 1))) {
+            var home = village(r);
+            var other = r.observe(site(new ChunkPos(5, 0))).orElseThrow().id();
+            DiplomacyGameTests.elect(h, r, data, tick, List.of(home, other), new ArrayList<>());
+            var key = new Pair(new PlayerId(p.getUUID()), home);
+            for (int i = 0; i < 2; i++)
+                r.record(new Action(new UUID(61, i), tick[0], key, Cause.GUARD_KILLED)).orElseThrow();
+            var events = new ReputationEvents(r, uuid -> p.getUUID().equals(uuid) ? p : null);
+            var bridge = new Bridge(events);
+            var seller = member(h, r, home, 1);
+            var victim = member(h, r, other, 3);
+            var defender = h.spawn(EntityType.IRON_GOLEM, 2, 2, 2);
+            p.setPos(defender.position());
+            DefendResidents.attach(defender, r, home);
+            var goal = defender.targetSelector.getAvailableGoals().stream().map(g -> g.getGoal())
+                .filter(DefendResidents.class::isInstance).map(DefendResidents.class::cast).findFirst().orElseThrow();
+            var offers = new MerchantOffers();
+            offers.add(offer(20));
+            seller.setOffers(offers);
+            MinecraftForge.EVENT_BUS.register(bridge);
+            try {
+                p.interactOn(seller, InteractionHand.MAIN_HAND);
+                h.assertTrue(p.containerMenu instanceof MerchantMenu && !goal.eligible(p), "No neutral trade");
+                events.hurt(new LivingDamageEvent(victim, p.damageSources().playerAttack(p), 1));
+                h.assertTrue(score(r, key) == -43 && !(p.containerMenu instanceof MerchantMenu)
+                    && !seller.isTrading() && goal.eligible(p), "Faction penalty not applied to trade and defence");
+            } finally {
+                MinecraftForge.EVENT_BUS.unregister(bridge);
+                seller.discard();
+                victim.discard();
+                defender.discard();
+            }
+        }
+        h.succeed();
     }
 
     @GameTest(template = ROOM)

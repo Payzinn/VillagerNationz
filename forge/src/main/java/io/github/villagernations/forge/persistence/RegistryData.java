@@ -26,7 +26,7 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /** Canonical overworld registry shared by all dimensions of one server. */
 public final class RegistryData extends SavedData implements WorldRepository {
-    public static final int SCHEMA_VERSION = 10;
+    public static final int SCHEMA_VERSION = 11;
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(RegistryData.class);
     private static final String KEY = "villagernations";
     private SettlementRegistry state;
@@ -85,7 +85,7 @@ public final class RegistryData extends SavedData implements WorldRepository {
             throw new IllegalArgumentException("Unsupported or missing registry schema");
         }
         long generation = 0;
-        if (version == SCHEMA_VERSION) {
+        if (version >= 10) {
             generation = tag.getLong("generation");
             tag = RegistrySections.unpack(tag);
         } else if (tag.contains("generation") || tag.contains("ledger") || tag.contains("checksum")) {
@@ -155,10 +155,11 @@ public final class RegistryData extends SavedData implements WorldRepository {
                 population.restoreEmpty(views.get(i).id(), entry.getLong("emptySince"));
             }
         }
-        if (version == SCHEMA_VERSION) ReputationCodec.decode(tag.getByteArray("ledger"), result.state);
+        if (version >= 10) ReputationCodec.decode(tag.getByteArray("ledger"), result.state);
         else if (version >= 6) ReputationTags.read(tag, result.state, version);
         if (version < 8 && tag.contains("diplomacy")) throw new IllegalArgumentException("Unexpected diplomacy");
         if (version >= 8) DiplomacyTags.read(tag, result.state.diplomacy(), version, result.population());
+        if (version >= 11) result.state.diplomacy().factions().restore(tag.getByteArray("factions"));
         result.generation = generation;
         result.setDirty(version < SCHEMA_VERSION);
         return result;

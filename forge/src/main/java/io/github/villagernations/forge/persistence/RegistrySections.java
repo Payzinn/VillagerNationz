@@ -50,9 +50,9 @@ final class RegistrySections {
         for (int shift = 56; shift >= 0; shift -= 8) crc.update((int) (value >>> shift));
     }
 
-    private long checksum(long generation) {
+    private long checksum(int version, long generation) {
         var crc = new CRC32C();
-        number(crc, RegistryData.SCHEMA_VERSION);
+        number(crc, version);
         number(crc, generation);
         for (byte[] bytes : new byte[][]{sites, people, politics, ledger}) {
             number(crc, bytes.length);
@@ -68,6 +68,7 @@ final class RegistrySections {
         if (politics == null) {
             var graph = new CompoundTag();
             DiplomacyTags.write(graph, registry.snapshot(), registry.diplomacy());
+            graph.putByteArray("factions", registry.diplomacy().factions().save());
             politics = encode(graph);
         }
         // A diplomacy page can also change many scores, or advance cursors without touching any.
@@ -82,7 +83,7 @@ final class RegistrySections {
         result.putByteArray("people", people);
         result.putByteArray("politics", politics);
         result.putByteArray("ledger", ledger);
-        result.putLong("checksum", checksum(generation));
+        result.putLong("checksum", checksum(RegistryData.SCHEMA_VERSION, generation));
         return result;
     }
 
@@ -96,7 +97,7 @@ final class RegistrySections {
         parts.people = root.getByteArray("people");
         parts.politics = root.getByteArray("politics");
         parts.ledger = root.getByteArray("ledger");
-        if (parts.checksum(root.getLong("generation")) != root.getLong("checksum")) {
+        if (parts.checksum(root.getInt("schemaVersion"), root.getLong("generation")) != root.getLong("checksum")) {
             throw new IllegalArgumentException("Damaged or inconsistent registry generation");
         }
         var result = read(parts.sites);
@@ -104,9 +105,11 @@ final class RegistrySections {
         var graph = read(parts.politics);
         if (!result.getAllKeys().equals(Set.of("worldId", "createdAtTick", "settlements"))
                 || !census.getAllKeys().equals(Set.of("population"))
-                || !graph.getAllKeys().equals(Set.of("diplomacy"))) {
+                || !graph.getAllKeys().equals(root.getInt("schemaVersion") == 10
+                    ? Set.of("diplomacy") : Set.of("diplomacy", "factions"))) {
             throw new IllegalArgumentException("Unexpected registry section");
         }
+        if (graph.contains("factions")) result.put("factions", graph.get("factions"));
         result.put("population", census.get("population"));
         result.put("diplomacy", graph.get("diplomacy"));
         result.putByteArray("ledger", parts.ledger);

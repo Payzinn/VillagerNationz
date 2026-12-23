@@ -170,6 +170,78 @@ public final class DiplomacyGameTests {
         h.succeed();
     }
 
+    // Real domain elections, with a long direct treaty fixture so its own breakup is not under test.
+    static void elect(GameTestHelper h, WorldRuntime r, RegistryData data, long[] tick,
+                      List<SettlementId> members, List<FactionEvent> events) {
+        var graph = data.registry().orElseThrow().diplomacy();
+        var schedules = new HashMap<SettlementId, Diplomacy.Schedule>();
+        var ids = members.stream().sorted(Comparator.comparing(SettlementId::value)).toList();
+        for (var id : ids) schedules.put(id, graph.schedule(id));
+        for (int i = 1; i < ids.size(); i++)
+            graph.restoreLink(ids.get(i - 1), ids.get(i), new Diplomacy.Link(90, true, true, 0, Long.MAX_VALUE));
+        int links = ids.size() - 1;
+        graph.restore(schedules, new Diplomacy.Totals(links * 2, links, 0, links, 0, 0), graph.progress());
+        r.configureDiplomacy(() -> RULES, () -> 100, event -> {});
+        r.configureFactions(() -> true, () -> 75, events::add);
+        for (int i = 0; i < 2000; i++) {
+            drain(h, r, false);
+            if (r.queries().factionOf(ids.get(0)).map(s -> s.membership().members().size()).orElse(0) == ids.size()) return;
+            tick[0] += RULES.interval();
+        }
+        h.fail("Election stalled");
+    }
+
+    @GameTest(template = ROOM)
+    public static void factionRestartUnloadedAndDisabled(GameTestHelper h) {
+        var source = h.getLevel().getChunkSource();
+        long[] tick = {0};
+        var events = new ArrayList<FactionEvent>();
+        var data = new RegistryData();
+        FactionSnapshot state;
+        Action submitted;
+        try (var r = open(data, tick, new ArrayList<>())) {
+            var ids = List.of(village(r, 0), village(r, 2), village(r, 4));
+            elect(h, r, data, tick, ids, events);
+            state = r.queries().factionOf(ids.get(0)).orElseThrow();
+            h.assertTrue(events.stream().filter(e -> e.kind() == FactionEvent.Kind.CREATED).count() == 1
+                && events.stream().filter(e -> e.kind() == FactionEvent.Kind.MEMBER_JOINED).count() == 1,
+                "Founders or subsequent admission duplicated");
+            submitted = new Action(new UUID(92, 0), tick[0], new Pair(PLAYER, ids.get(0)), Cause.GUARD_KILLED);
+            r.record(submitted).orElseThrow();
+            tick[0] += RULES.interval();
+            h.assertTrue(r.updateDiplomacy(() -> false) == 1 && r.factionStats().pending() > 0, "Round not suspended");
+        }
+        var copy = RegistryData.decode(data.save(new CompoundTag()));
+        var resumedEvents = new ArrayList<FactionEvent>();
+        try (var r = open(copy, tick, new ArrayList<>())) {
+            r.configureFactions(() -> true, () -> 75, resumedEvents::add);
+            h.assertTrue(resumedEvents.isEmpty() && r.queries().faction(state.membership().id()).orElseThrow().equals(state),
+                "Restart changed membership or replayed an event");
+            h.assertTrue(r.record(submitted).isEmpty(), "Repeated action");
+            for (var id : state.membership().members()) h.assertTrue(points(r, new Pair(PLAYER, id))
+                == (submitted.pair().settlement().equals(id) ? -20 : -15), "Incorrect faction price standing");
+            drain(h, r, true);
+        }
+        var expected = new ArrayList<FactionEvent>();
+        try (var r = open(data, tick, new ArrayList<>())) {
+            r.configureFactions(() -> true, () -> 75, expected::add);
+            drain(h, r, false);
+        }
+        h.assertTrue(resumedEvents.equals(expected) && data.save(new CompoundTag()).equals(copy.save(new CompoundTag())),
+            "Resumed state diverged");
+        try (var r = open(copy, tick, new ArrayList<>())) {
+            r.configureFactions(() -> false, () -> 75, expected::add);
+            tick[0] += 100 * RULES.interval();
+            drain(h, r, false);
+            h.assertTrue(r.queries().faction(state.membership().id()).orElseThrow().equals(state), "Disabled state erased");
+            r.configureFactions(() -> true, () -> 75, expected::add);
+            h.assertTrue(r.factionStats().due() == tick[0] + RULES.interval(), "Backlog on re-enable");
+        }
+        h.assertTrue(source.getChunkNow(600000, -600000) == null && source.getChunkNow(600004, -600000) == null,
+            "Faction loaded chunks");
+        h.succeed();
+    }
+
     private static void drain(GameTestHelper h, WorldRuntime r, boolean single) {
         for (int step = 0; step < 5000; step++) {
             if (r.updateDiplomacy(() -> !single) == 0) return;

@@ -27,6 +27,7 @@ public final class Diagnostics {
             .then(SettlementCommands.tree(sessions, settings))
             .then(TerritoryCommands.tree(sessions))
             .then(DiplomacyCommands.tree(sessions))
+            .then(FactionCommands.tree(sessions))
             .then(Commands.literal("reputation").then(Commands.argument("player", UuidArgument.uuid())
                 .then(Commands.argument("settlement", UuidArgument.uuid()).executes(c ->
                     SettlementCommands.run(c.getSource(), sessions, r -> {

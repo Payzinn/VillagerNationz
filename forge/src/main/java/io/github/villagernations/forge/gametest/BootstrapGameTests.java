@@ -50,7 +50,8 @@ public final class BootstrapGameTests {
         var dispatcher = server.getCommands().getDispatcher();
         var operator = server.createCommandSourceStack().withPermission(4);
         for (String command : List.of("vn debug", "vn validate", "vn debug", "vn settlement list",
-                "vn territory info", "vn territory validate", "vn territory debug", "vn diplomacy debug")) {
+                "vn territory info", "vn territory validate", "vn territory debug", "vn diplomacy debug",
+                "vn faction list", "vn faction debug")) {
             try {
                 helper.assertTrue(dispatcher.execute(command, operator) == 1, "Operator command failed");
             } catch (CommandSyntaxException failure) {
@@ -65,6 +66,7 @@ public final class BootstrapGameTests {
         }
         for (String command : List.of("vn diplomacy info 00000000-0000-0000-0000-000000000001",
                 "vn diplomacy info 00000000-0000-0000-0000-000000000001 00000000-0000-0000-0000-000000000002",
+                "vn faction info 00000000-0000-0000-0000-000000000001",
                 "vn settlement create", "vn settlement info 00000000-0000-0000-0000-000000000001")) {
             try {
                 dispatcher.execute(command, operator.withPermission(1));
@@ -73,6 +75,8 @@ public final class BootstrapGameTests {
                 helper.assertTrue(denied.getCursor() == 0, "Permission check bypassed");
             }
         }
+        var hidden = dispatcher.parse("vn fac", operator.withPermission(1));
+        helper.assertTrue(dispatcher.getCompletionSuggestions(hidden).join().isEmpty(), "Faction suggestions leaked");
         helper.assertTrue(before.equals(api.snapshot()), "Diagnostics changed registry");
         helper.succeed();
     }
