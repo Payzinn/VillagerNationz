@@ -142,7 +142,31 @@ public final class Diplomacy {
     private final Set<SettlementId> retired = new HashSet<>();
     private final Deque<Node> cleanup = new ArrayDeque<>();
 
-    Diplomacy(SettlementRegistry registry) { this.registry = registry; }
+    private final FactionService factions;
+
+    Diplomacy(SettlementRegistry registry) {
+        this.registry = registry;
+        factions = new FactionService(registry, this);
+    }
+
+    public FactionService factions() { return factions; }
+
+    SettlementDetails site(SettlementId id) { return require(id).site; }
+    Personality traits(SettlementId id) { return require(id).traits; }
+    int treaties(SettlementId id) { return require(id).allies.size(); }
+    Link direct(SettlementId a, SettlementId b) {
+        return ORDER.compare(a, b) < 0 ? require(a).links.get(b) : require(b).links.get(a);
+    }
+
+    // Incoming IDs precede all outgoing IDs, so a single inclusive-free cursor covers both.
+    SettlementId nextContact(SettlementId id, SettlementId after) {
+        var node = require(id);
+        var incoming = after == null ? node.incoming.ceiling(MIN) : node.incoming.higher(after);
+        if (incoming != null) return incoming;
+        return after == null ? node.links.ceilingKey(MIN) : node.links.higherKey(after);
+    }
+
+    private static final SettlementId MIN = new SettlementId(new UUID(Long.MIN_VALUE, Long.MIN_VALUE));
 
     void register(SettlementView view, SettlementDetails details) {
         var node = new Node(view, details);
@@ -151,7 +175,7 @@ public final class Diplomacy {
         queue.schedule(node.task());
     }
 
-    public boolean ready(long now) { return !jobs.isEmpty() || !cleanup.isEmpty() || queue.next() <= now; }
+    public boolean ready(long now) { return !jobs.isEmpty() || !cleanup.isEmpty() || queue.next() <= now || factions.ready(now, queue.next()); }
 
     public Diagnostics diagnostics() { return diagnostics(0); }
 
@@ -210,6 +234,7 @@ public final class Diplomacy {
             throw new IllegalArgumentException("Noncanonical or duplicate relation");
         }
         put(a, b, link);
+        if (link.allied) factions.treaty(first, second, -1);
         known++;
     }
 
@@ -246,6 +271,9 @@ public final class Diplomacy {
                     || !pairs.add(List.of(row.first, row.second))) {
                 throw new IllegalArgumentException("Orphan alliance alignment");
             }
+            // The final event proves this is still the exact treaty which started the adjustment.
+            // Earlier jobs may have survived a break and a new treaty between the same partners.
+            if (link.allied && row.sequence == sequence) factions.treaty(row.first, row.second, row.tick);
             jobs.addLast(new AllianceAlignment(row, registry.reputation()));
             previous = row.sequence;
         }
@@ -301,8 +329,16 @@ public final class Diplomacy {
 
     public void distribute(Reputation.Changed change, DiplomacyRules rules, Predicate<SettlementId> active) {
         var source = change.action();
-        for (var ally : allies(source.pair().settlement(), active)) {
-            int units = (change.after() - change.before()) * rules.transferPercent(OptionalInt.empty());
+        var from = source.pair().settlement();
+        var members = factions.sharingGroup(from);
+        var recipients = new TreeSet<SettlementId>(ORDER);
+        recipients.addAll(allies(from, active));
+        recipients.addAll(members);
+        recipients.remove(from);
+        for (var ally : recipients) {
+            if (!active.test(ally)) continue;
+            var rate = members.contains(ally) ? OptionalInt.of(factions.share()) : OptionalInt.empty();
+            int units = (change.after() - change.before()) * rules.transferPercent(rate);
             var pair = new Reputation.Pair(source.pair().player(), ally);
             registry.reputation().receive(pair, units, source.tick(), source.id());
         }
@@ -354,7 +390,7 @@ public final class Diplomacy {
         var context = new Politics.Context(a.traits, b.traits, (int) distance(a, b),
             registry.territories().adjacent(a.id, b.id), enemy, old.score, old.allied, old.refusals, old.converged && !old.allied);
         var decision = Politics.decide(context, rules, Politics.seed(a.id, b.id, a.due), a.due >= old.unlock,
-            a.allies.size() < rules.allyLimit() && b.allies.size() < rules.allyLimit());
+            factions.permits(a.id, b.id, rules.allyLimit()));
         decisions++;
         boolean allied = old.allied;
         int refusals = old.refusals;
@@ -384,6 +420,10 @@ public final class Diplomacy {
         }
         var link = new Link(decision.score(), allied, old.converged || allied, refusals, unlock);
         put(a, b, link);
+        if (old.allied != allied) {
+            if (allied) factions.treaty(a.id, b.id, a.due);
+            else factions.endTreaty(a.id, b.id);
+        }
         if (kind == Kind.STATUS && link.status() == old.status()) return;
         var initiator = kind == Kind.STATUS ? null : decision.firstProposes() ? a.id : b.id;
         var committed = event(a, b, a.due, kind, old.status(), link.status(), null, initiator);
@@ -432,6 +472,7 @@ public final class Diplomacy {
             var old = a.links.get(b.id);
             var link = new Link(old.score, false, true, old.refusals, old.unlock);
             put(a, b, link);
+            factions.endTreaty(a.id, b.id);
             broken++;
             events.accept(event(a, b, now, Kind.BROKEN, Status.ALLIED, link.status(), null, null));
         }
@@ -534,7 +575,10 @@ public final class Diplomacy {
             var expired = population.pollDestroyed(now, grace);
             if (expired != null) {
                 var node = nodes.get(expired);
-                if (node != null && !retired.contains(expired)) retire(node, now, events);
+                if (node != null && !retired.contains(expired)) {
+                    factions.destroyed(expired, now, population, active);
+                    retire(node, now, events);
+                }
             } else if (!jobs.isEmpty() && (alignmentTurn || jobs.size() == MAX_ALIGNMENTS
                     || cleanup.isEmpty() && queue.next() > now)) {
                 advanceAlignment(aligned);
@@ -542,6 +586,12 @@ public final class Diplomacy {
                 archivePage();
                 alignmentTurn = !jobs.isEmpty();
             } else {
+                if (factions.ready(now, queue.next())) {
+                    factions.step(now, rules, population, active);
+                    alignmentTurn = !jobs.isEmpty();
+                    work++;
+                    continue;
+                }
                 var task = queue.poll(now);
                 if (task == null) break;
                 var node = require(task.id());

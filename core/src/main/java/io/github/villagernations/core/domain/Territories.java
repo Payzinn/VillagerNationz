@@ -90,6 +90,11 @@ public final class Territories {
         return Optional.ofNullable(owners.get(Objects.requireNonNull(key))).map(id -> new TerritoryView(key, id));
     }
 
+    int count(SettlementId id) {
+        var estate = estates.get(id);
+        return estate == null ? 0 : estate.land.size();
+    }
+
     public List<ChunkKey> land(SettlementId id) {
         var e = estates.get(Objects.requireNonNull(id));
         return e == null ? List.of() : List.copyOf(e.land);

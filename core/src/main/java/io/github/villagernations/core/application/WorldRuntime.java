@@ -7,6 +7,8 @@ import io.github.villagernations.core.domain.SettlementRegistry;
 import io.github.villagernations.core.domain.VillageSite;
 import io.github.villagernations.core.domain.Population;
 import io.github.villagernations.core.domain.Founding;
+import io.github.villagernations.core.domain.FactionService;
+import io.github.villagernations.core.domain.FactionEvent;
 import io.github.villagernations.core.domain.Reputation;
 import io.github.villagernations.core.domain.Diplomacy;
 import io.github.villagernations.core.domain.DiplomacyRules;
@@ -46,6 +48,15 @@ public final class WorldRuntime implements AutoCloseable {
         private SettlementRegistry registry() { return runtime().registry(); }
         private Population populationStore() { return runtime().populationStore(); }
 
+        public Optional<FactionSnapshot> faction(FactionId id) {
+            return registry().diplomacy().factions().snapshot(id, populationStore());
+        }
+        public Optional<FactionSnapshot> factionOf(SettlementId id) {
+            return registry().diplomacy().factions().membership(id).flatMap(this::faction);
+        }
+        public Optional<ForeignRelation> foreignRelation(SettlementId a, SettlementId b) {
+            return registry().diplomacy().factions().position(a, b, runtime()::active);
+        }
         public Optional<DiplomaticRelationView> relation(SettlementId a, SettlementId b) {
             return registry().diplomacy().relation(a, b, runtime()::active);
         }
@@ -146,6 +157,28 @@ public final class WorldRuntime implements AutoCloseable {
         alignmentListener = Objects.requireNonNull(listener);
     }
 
+    private BooleanSupplier factionsEnabled;
+    private java.util.function.IntSupplier factionRate;
+    private Consumer<FactionEvent> factionEvents = ignored -> {};
+
+    public void configureFactions(BooleanSupplier enabled, java.util.function.IntSupplier rate,
+                                  Consumer<FactionEvent> listener) {
+        factionsEnabled = Objects.requireNonNull(enabled);
+        factionRate = Objects.requireNonNull(rate);
+        factionEvents = Objects.requireNonNull(listener);
+        refreshFactions();
+    }
+
+    private void refreshFactions() {
+        if (factionsEnabled != null && registry().diplomacy().factions().configure(factionsEnabled.getAsBoolean(),
+                factionRate.getAsInt(), tick(), politics.get().interval())) {
+            repository.markChanged(WorldRepository.Change.DIPLOMACY);
+        }
+    }
+
+    public FactionService.Stats factionStats() { return registry().diplomacy().factions().stats(tick()); }
+    public List<FactionId> firstFactions() { return registry().diplomacy().factions().firstIds(); }
+
     public Diplomacy.Diagnostics diplomacyStats() { return registry().diplomacy().diagnostics(tick()); }
     public long nextDiplomacy(SettlementId id) {
         var graph = registry().diplomacy();
@@ -156,13 +189,21 @@ public final class WorldRuntime implements AutoCloseable {
         var graph = registry().diplomacy();
         long now = tick();
         long delay = grace.getAsLong();
+        refreshFactions();
         if (!graph.ready(now) && !populationStore().destructionDue(now, delay)) return 0;
-        var committed = new java.util.ArrayList<DiplomaticEvent>();
+        // Drain earlier faction transitions before appending each direct event. Deliver both only
+        // after dirty tracking, preserving the same total order for every scheduler slice size.
+        var committed = new java.util.ArrayList<Runnable>();
+        Consumer<FactionEvent> collect = event -> committed.add(() -> factionEvents.accept(event));
         var aligned = new java.util.ArrayList<PlayerId>();
-        int work = graph.tick(now, politics.get(), populationStore(), delay, this::active, committed::add, aligned::add, timeLeft);
+        int work = graph.tick(now, politics.get(), populationStore(), delay, this::active, event -> {
+            graph.factions().publish(collect);
+            committed.add(() -> diplomaticEvents.accept(event));
+        }, aligned::add, timeLeft);
+        graph.factions().publish(collect);
         if (work > 0) repository.markChanged(WorldRepository.Change.DIPLOMACY);
         aligned.forEach(alignmentListener);
-        committed.forEach(diplomaticEvents);
+        committed.forEach(Runnable::run);
         return work;
     }
 
@@ -170,6 +211,7 @@ public final class WorldRuntime implements AutoCloseable {
     public Optional<Reputation.Changed> record(Reputation.Action action) {
         var state = registry();
         if (action.tick() != tick() || state.find(action.pair().settlement()).isEmpty()) return Optional.empty();
+        refreshFactions();
         boolean aligned = state.diplomacy().beforeAction(action.pair().player());
         if (aligned) repository.markChanged(WorldRepository.Change.DIPLOMACY);
         var change = state.find(action.pair().settlement()).flatMap(v ->

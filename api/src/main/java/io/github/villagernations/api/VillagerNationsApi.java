@@ -12,6 +12,9 @@ import io.github.villagernations.api.model.Standing;
 import io.github.villagernations.api.model.TerritoryView;
 import io.github.villagernations.api.model.DiplomaticRelationView;
 import io.github.villagernations.api.model.Personality;
+import io.github.villagernations.api.model.FactionId;
+import io.github.villagernations.api.model.FactionSnapshot;
+import io.github.villagernations.api.model.ForeignRelation;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -22,6 +25,15 @@ import java.util.Optional;
  * Arguments and results are non-null. Snapshots can be retained after shutdown.
  */
 public interface VillagerNationsApi {
+    /** Active state by persistent ID. Absent for dissolved states. */
+    default Optional<FactionSnapshot> faction(FactionId id) { return Optional.empty(); }
+
+    /** Active membership of a registered settlement. */
+    default Optional<FactionSnapshot> factionOf(SettlementId id) { return Optional.empty(); }
+
+    /** Political representatives of two settlements. Empty for one side or an absent center. */
+    default Optional<ForeignRelation> foreignRelation(SettlementId a, SettlementId b) { return Optional.empty(); }
+
     /** Returns the supported API version. */
     default ApiVersion version() {
         return ApiVersion.CURRENT;
