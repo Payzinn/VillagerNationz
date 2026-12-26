@@ -4,7 +4,7 @@
 
 **Villager Nations** is a Minecraft Java Edition mod about villages growing into independent communities. Imagine trading with one village, falling out with another, then finding out the two have formed an alliance.
 
-**The mod is in development.** Villages have names, colors and borders. A colored belt shows which village a resident or guard belongs to. In the [test build](docs/INSTALLATION.md#choosing-a-build), allied villages can form factions.
+**The mod is in development.** Villages have names, colors and borders. A colored belt shows which village a resident or guard belongs to. Longtime allies can form a faction.
 
 ## What you can try today
 
@@ -38,7 +38,7 @@ Villages meet their neighbors and send villagers as envoys. They can become frie
 
 If you lose 20 reputation points in one village, each direct ally outside its faction deducts 10 points by default. Good deeds travel too. The news stops after one hop.
 
-## Factions in the test build
+## Factions
 
 Longtime allies can found a faction and choose a capital. Other villages can join later. Members make foreign policy together and keep their own land, names and belt colors. A village can leave. The faction dissolves when fewer than two villages remain.
 
@@ -50,8 +50,10 @@ A villager who becomes a guard keeps the color of their home village, even after
 
 If a village considers you an enemy, its guards and iron golems may attack when they spot you nearby. A friend with neutral standing can walk past. Making amends ends hostility caused by your reputation, though defenders can still fight back if attacked. Golems you build yourself stay independent.
 
+In the [test build](docs/INSTALLATION.md#choosing-a-build), each guard can belong to only one group at a time. Guards still count as residents and keep defending their village. Expeditions are not available yet.
+
 ## What's planned
-- **Alliances and nations.** Villages with distinct personalities will negotiate, clash, or join together to form nations with capitals. Your actions will influence those relationships.
+- **Group events.** Guards will be able to take part in events beyond their village.
 - **Maps and history.** As you explore, your map will reveal settlements and their borders. A record of events will tell you when alliances formed or villages disappeared.
 - **Settings and add-ons.** Plans include in-game menus in English and Russian and more ways for add-on authors to extend the mod.
 

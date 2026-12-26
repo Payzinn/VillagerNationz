@@ -28,7 +28,16 @@ Forge создаёт файлы конфигурации при первом з�
 
 Срок освобождения действует только при учёте с основания. При неполной переписи исчезновение известных жителей не освобождает землю.
 
-### Дипломатия в тестовой сборке
+### Резерв стражников в тестовой сборке
+
+Два серверных параметра управляют назначениями. Сама сборка не начинает походы. Параметры не влияют на обычную защиту деревень.
+
+| Параметр | По умолчанию | Диапазон | Назначение |
+|---|---|---|---|
+| `guardEventsEnabled` | true | true/false | Разрешить резерв 2–5 стражников. При отключении сервер закрывает назначения порциями. |
+| `eventPauseTicks` | 200 | 1–2 400 000 | Пауза в тиках для того же игрока после закрытия адресного события. Новый параметр применяется при следующем закрытии. Действующая пауза сохраняется при перезапуске. |
+
+### Дипломатия
 
 В `serverconfig/villagernations-server.toml` радиус задаётся в блоках, интервал в игровых тиках, доли и базовые шансы в процентах. Характеры, прежние отношения и обстоятельства меняют шансы. Изменение интервала применяется при следующем планировании.
 
@@ -108,7 +117,16 @@ Two server settings control membership checks and the release delay.
 
 The release delay only applies to settlements tracked from founding. A partial census cannot trigger land release when all known residents die.
 
-### Diplomacy in the test build
+### Guard reservations in the test build
+
+Two server settings control assignments. The build does not initiate expeditions. Normal village defense is unaffected.
+
+| Setting | Default | Range | Purpose |
+|---|---|---|---|
+| `guardEventsEnabled` | true | true/false | Allow groups of 2–5 guards. Disabling closes pending assignments in batches. |
+| `eventPauseTicks` | 200 | 1–2,400,000 | Cooldown in ticks for the same player after a targeted event closes. Changes apply at the next closure. Existing cooldowns survive restarts. |
+
+### Diplomacy
 
 In `serverconfig/villagernations-server.toml`, range is in blocks, the interval is in game ticks, and shares and base chances are percentages. Traits, prior relations and circumstances affect the odds. Interval changes apply when the next check is scheduled.
 

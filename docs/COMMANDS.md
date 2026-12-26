@@ -30,7 +30,7 @@
 - `/vn territory debug` дополнительно показывает, где проходит граница с каждым из четырёх соседних чанков.
 - `/vn territory validate` проверяет владение, связность и очередь без изменения мира.
 
-### Дипломатия в тестовой сборке
+### Дипломатия
 
 Возьмите идентификаторы из `/vn settlement list`. Ответы доступны только оператору, который вызвал команду.
 
@@ -48,7 +48,9 @@
 
 ### Диагностика
 
-После обновления проверьте версию 11 через `/vn validate`, затем выполните `/vn territory validate` и `/vn diplomacy debug`. Команда `/save-all flush` ждёт записи изменённого реестра. При ошибке проверьте серверный журнал и следуйте [инструкции по восстановлению](INSTALLATION.md#резервные-копии-и-восстановление).
+В тестовой сборке `/vn events` показывает количество зарезервированных и активных групп, живых, доступных и занятых стражников, ожидания проверки и конфликты идентичности. В последней части сообщения указаны число истечений срока, максимальная задержка освобождения за текущий запуск и последний отказ. Один стражник может ждать сверки, пока его местность выгружена. Команда доступна операторам и не выдаёт имён, координат или состава групп.
+
+После обновления тестовой сборки проверьте версию 12 через `/vn validate`, затем выполните `/vn territory validate` и `/vn diplomacy debug`. Команда `/save-all flush` ждёт записи изменённого реестра. При ошибке проверьте серверный журнал и следуйте [инструкции по восстановлению](INSTALLATION.md#резервные-копии-и-восстановление).
 
 - `/vn validate` проверяет реестр на повторяющиеся идентификаторы поселений и сообщает версию формата сохранения. Данные не меняются.
 - `/vn debug` включает запись результата проверки в серверный журнал на уровне DEBUG. Выполните `/vn validate`, затем повторите `/vn debug` для отключения. При остановке сервера этот режим сбрасывается.
@@ -83,7 +85,7 @@ Operators can use `/vn reputation <playerUUID> <settlementUUID>` to check points
 - `/vn territory debug` also tells you which of the four adjacent chunks lie across a border.
 - `/vn territory validate` checks ownership, connectivity and the update queue without changing the world.
 
-### Diplomacy in the test build
+### Diplomacy
 
 Use IDs from `/vn settlement list`. Only the operator who issued the command receives the response.
 
@@ -101,7 +103,9 @@ The queue includes future checks. Only checks past their scheduled tick count as
 
 ### Diagnostics
 
-After updating, check for version 11 with `/vn validate`, then run `/vn territory validate` and `/vn diplomacy debug`. The `/save-all flush` command waits for a changed registry to be written. On failure check the server log and follow the [recovery instructions](INSTALLATION.md#backups-and-recovery).
+In the test build, `/vn events` shows reserved and active groups, living, available and assigned guards, guards awaiting verification, and identity conflicts. It also shows timeout count, peak release delay for this session and the latest refusal. Guards in unloaded areas wait for verification. The command is restricted to operators and displays no names, coordinates or group rosters.
+
+After updating the test build, check for version 12 with `/vn validate`, then run `/vn territory validate` and `/vn diplomacy debug`. The `/save-all flush` command waits for a changed registry to be written. On failure check the server log and follow the [recovery instructions](INSTALLATION.md#backups-and-recovery).
 
 - `/vn validate` checks for duplicate settlement IDs and reports the save format version without changing the data.
 - `/vn debug` enables DEBUG logging of validation results on the server. Run `/vn validate`, then use `/vn debug` again to switch logging off. The setting resets when the server stops.
