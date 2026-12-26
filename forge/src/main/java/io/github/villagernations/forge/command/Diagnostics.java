@@ -2,6 +2,7 @@ package io.github.villagernations.forge.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import io.github.villagernations.core.application.WorldRuntime;
+import io.github.villagernations.core.domain.GuardEvents;
 import io.github.villagernations.forge.bootstrap.ServerSessions;
 import io.github.villagernations.forge.config.ModSettings;
 import io.github.villagernations.forge.persistence.RegistryData;
@@ -32,7 +33,8 @@ public final class Diagnostics {
                 var s = r.guards().orElseThrow().stats();
                 c.getSource().sendSuccess(() -> Component.translatable("message.villagernations.events",
                     s.reserved(), s.active(), s.live(), s.available(), s.assigned(), s.waiting(),
-                    s.conflicts(), s.expired(), s.maxDelay(), refusal(s.lastRefusal())), false);
+                    s.conflicts(), s.expired(), s.maxDelay(), refusal(s.lastRefusal()),
+                    GuardEvents.RECHECK_TICKS, s.maxReviewDelay()), false);
                 return 1;
             })))
             .then(Commands.literal("reputation").then(Commands.argument("player", UuidArgument.uuid())
@@ -55,7 +57,7 @@ public final class Diagnostics {
             .then(Commands.literal("validate").executes(context -> execute(context.getSource(), sessions, false))));
     }
 
-    private static Component refusal(io.github.villagernations.core.domain.GuardEvents.Result reason) {
+    private static Component refusal(GuardEvents.Result reason) {
         if (reason == null) return Component.translatable("message.villagernations.event.none");
         return Component.translatable(switch (reason) {
             case DISABLED -> "message.villagernations.event.disabled";

@@ -94,6 +94,7 @@ public final class WorldRuntime implements AutoCloseable {
     private WorldRepository repository;
     private boolean debug;
     private GuardEvents guards;
+    private boolean politicsOwed;
 
     /** Bind only after the registry and server-side entity lookup are ready. */
     public GuardEvents configureGuards(BooleanSupplier enabled, java.util.function.IntSupplier cooldown,
@@ -207,9 +208,16 @@ public final class WorldRuntime implements AutoCloseable {
         long now = tick();
         long delay = grace.getAsLong();
         refreshFactions();
-        int urgent = guards == null ? 0 : guards.tick(timeLeft);
+        // A continuously due review queue can consume the whole time slice. If that happened
+        // with politics ready, yield one slice without changing the order of either queue.
+        boolean deferGuards = politicsOwed && (graph.ready(now) || populationStore().destructionDue(now, delay));
+        politicsOwed = false;
+        int urgent = guards == null ? 0 : guards.tick(timeLeft, deferGuards);
         if (!graph.ready(now) && !populationStore().destructionDue(now, delay)) return urgent;
-        if (urgent > 0 && !timeLeft.getAsBoolean()) return urgent;
+        if (urgent > 0 && !timeLeft.getAsBoolean()) {
+            politicsOwed = true;
+            return urgent;
+        }
         // Drain earlier faction transitions before appending each direct event. Deliver both only
         // after dirty tracking, preserving the same total order for every scheduler slice size.
         var committed = new java.util.ArrayList<Runnable>();

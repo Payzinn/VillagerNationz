@@ -1,7 +1,7 @@
 {
   "config.villagernations.guard_events": "Allow guard reservations for group events",
   "config.villagernations.event_pause": "Cooldown for a targeted player (ticks)",
-  "message.villagernations.events": "Groups reserved %1$s, active %2$s. Guards alive %3$s, available %4$s, assigned %5$s, awaiting verification %6$s. Identity conflicts %7$s, timeouts %8$s, peak delay %9$s ticks. Last refusal — %10$s",
+  "message.villagernations.events": "Groups reserved %1$s, active %2$s. Guards alive %3$s, available %4$s, assigned %5$s, awaiting verification %6$s. Identity conflicts %7$s, timeouts %8$s, peak release delay %9$s ticks. Reviews due after %11$s ticks, peak review delay %12$s ticks. Last refusal — %10$s",
   "message.villagernations.event.none": "none",
   "message.villagernations.event.disabled": "events disabled",
   "message.villagernations.event.absent": "physical guard missing",

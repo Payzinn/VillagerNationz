@@ -294,6 +294,24 @@ class GuardEventsTest {
         assertEquals(expire(8, true), expire(32, false));
     }
 
+    @Test void deferredTickStillCapturesBriefDisableAndImmediateAbsence() {
+        var f = new Fixture();
+        var ids = f.group(4);
+        for (int i = 0; i < 4; i += 2)
+            assertEquals(RESERVED, f.service.reserve(f.request(ids.subList(i, i + 2))));
+        f.enabled = false;
+        assertEquals(0, f.service.tick(() -> true, true));
+        f.enabled = true;
+        f.leave(ids.get(0), Presence.UNLOADED);
+        assertEquals(2, f.service.stats().assigned());
+        assertTrue(f.service.available(ids.get(1)));
+        assertEquals(1, f.service.tick(() -> false));
+        assertEquals(0, f.service.stats().assigned());
+        assertEquals(3, f.service.stats().available());
+        assertEquals(List.of(RESERVED, RESERVED, ABSENT, DISABLED),
+            f.events.stream().map(GuardEvents.Transition::reason).toList());
+    }
+
     @Test void disabledClosesTheWholeOldQueueAcrossSlices() {
         var f = new Fixture();
         var ids = f.group(40);

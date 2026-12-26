@@ -48,7 +48,7 @@
 
 ### Диагностика
 
-В тестовой сборке `/vn events` показывает количество зарезервированных и активных групп, живых, доступных и занятых стражников, ожидания проверки и конфликты идентичности. В последней части сообщения указаны число истечений срока, максимальная задержка освобождения за текущий запуск и последний отказ. Один стражник может ждать сверки, пока его местность выгружена. Команда доступна операторам и не выдаёт имён, координат или состава групп.
+В тестовой сборке `/vn events` показывает количество зарезервированных и активных групп, живых, доступных и занятых стражников, ожидания проверки и конфликты идентичности. Команда также показывает число истечений срока и последний отказ. Следующая сверка назначается через 20 тиков. При очереди она может пройти позже. За текущий запуск отдельно показаны максимальное опоздание выполненной сверки и максимальная задержка освобождения после истечения срока. Выгруженный стражник недоступен до подтверждения. Команда доступна операторам и не выдаёт имён, координат или состава групп.
 
 После обновления тестовой сборки проверьте версию 12 через `/vn validate`, затем выполните `/vn territory validate` и `/vn diplomacy debug`. Команда `/save-all flush` ждёт записи изменённого реестра. При ошибке проверьте серверный журнал и следуйте [инструкции по восстановлению](INSTALLATION.md#резервные-копии-и-восстановление).
 
@@ -103,7 +103,7 @@ The queue includes future checks. Only checks past their scheduled tick count as
 
 ### Diagnostics
 
-In the test build, `/vn events` shows reserved and active groups, living, available and assigned guards, guards awaiting verification, and identity conflicts. It also shows timeout count, peak release delay for this session and the latest refusal. Guards in unloaded areas wait for verification. The command is restricted to operators and displays no names, coordinates or group rosters.
+In the test build, `/vn events` shows reserved and active groups, living, available and assigned guards, guards awaiting verification, and identity conflicts. It also shows the timeout count and latest refusal. The next review is due in 20 ticks. Queued work can delay it. Separate session peaks show how late completed reviews ran and how long expired assignments took to release. Unloaded guards remain unavailable until verified. The command is restricted to operators and displays no names, coordinates or group rosters.
 
 After updating the test build, check for version 12 with `/vn validate`, then run `/vn territory validate` and `/vn diplomacy debug`. The `/save-all flush` command waits for a changed registry to be written. On failure check the server log and follow the [recovery instructions](INSTALLATION.md#backups-and-recovery).
 

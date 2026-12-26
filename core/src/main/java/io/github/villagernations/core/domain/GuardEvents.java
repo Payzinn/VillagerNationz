@@ -24,7 +24,7 @@ public final class GuardEvents implements AutoCloseable {
     /** Internal transition stream. The event key identifies the group, the sequence identifies the change. */
     public record Transition(long sequence, Request request, Result reason, long tick) {}
     public record Stats(int reserved, int active, int live, int available, int assigned, int waiting,
-                        int conflicts, long expired, long nextDeadline, long maxDelay, Result lastRefusal) {}
+                        int conflicts, long expired, long nextDeadline, long maxDelay, long maxReviewDelay, Result lastRefusal) {}
 
     public interface Witness {
         boolean present(NpcView guard, String dimension);
@@ -34,7 +34,7 @@ public final class GuardEvents implements AutoCloseable {
     private record Due(long tick, long id) {}
     private record Pause(long until, PlayerId player) {}
     private static final Comparator<Due> ORDER = Comparator.comparingLong(Due::tick).thenComparingLong(Due::id);
-    private static final int RECHECK = 20;
+    public static final int RECHECK_TICKS = 20;
     private static final int SLICE = 16;
 
     private GuardBook book;
@@ -59,7 +59,7 @@ public final class GuardEvents implements AutoCloseable {
     private Consumer<Transition> events;
     private Witness witness;
     private int active, available;
-    private long maxDelay;
+    private long maxDelay, maxReviewDelay;
     private long disabledFence;
     private boolean closed;
     private Result refusal;
@@ -98,7 +98,7 @@ public final class GuardEvents implements AutoCloseable {
     }
 
     private void review(long id, long tick) {
-        var due = new Due(tick + RECHECK, id);
+        var due = new Due(tick + RECHECK_TICKS, id);
         reviewIndex.put(id, due);
         reviews.add(due);
     }
@@ -117,7 +117,7 @@ public final class GuardEvents implements AutoCloseable {
         now();
         return new Stats(book.pending.size() - active, active, population.liveGuards(), available, owners.size(),
             population.liveGuards() - confirmed.size(), conflicts.size(), book.expired,
-            deadlines.isEmpty() ? Long.MAX_VALUE : deadlines.first().tick, maxDelay, refusal);
+            deadlines.isEmpty() ? Long.MAX_VALUE : deadlines.first().tick, maxDelay, maxReviewDelay, refusal);
     }
 
     public boolean available(NpcId id) {
@@ -291,8 +291,14 @@ public final class GuardEvents implements AutoCloseable {
 
     /** At most half a politics slice. Expiration and restart precede rolling presence checks. */
     public int tick(BooleanSupplier timeLeft) {
+        return tick(timeLeft, false);
+    }
+
+    public int tick(BooleanSupplier timeLeft, boolean deferWork) {
         long tick = now();
         if (!book.pending.isEmpty() && !enabled.getAsBoolean()) disabledFence = book.issued;
+        // Remember a brief disable even on the slice owed to diplomacy.
+        if (deferWork) return 0;
         int work = 0;
         while (work < SLICE && (work == 0 || timeLeft.getAsBoolean())) {
             if (!book.pending.isEmpty() && book.pending.firstKey() <= recoveryFence) {
@@ -305,7 +311,9 @@ public final class GuardEvents implements AutoCloseable {
                 clearPause(pauses.first().player);
                 dirty.run();
             } else if (!reviews.isEmpty() && reviews.first().tick <= tick) {
-                long id = reviews.pollFirst().id;
+                var due = reviews.pollFirst();
+                maxReviewDelay = Math.max(maxReviewDelay, tick - due.tick);
+                long id = due.id;
                 var reason = invalid(book.pending.get(id).request());
                 if (reason != null) end(id, reason, tick);
                 else review(id, tick);
