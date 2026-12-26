@@ -570,8 +570,14 @@ public final class Diplomacy {
     public int tick(long now, DiplomacyRules rules, Population population, long grace,
                     Predicate<SettlementId> active, Consumer<DiplomaticEvent> events,
                     Consumer<PlayerId> aligned, BooleanSupplier timeLeft) {
+        return tick(now, rules, population, grace, active, events, aligned, timeLeft, BATCH);
+    }
+
+    public int tick(long now, DiplomacyRules rules, Population population, long grace,
+                    Predicate<SettlementId> active, Consumer<DiplomaticEvent> events,
+                    Consumer<PlayerId> aligned, BooleanSupplier timeLeft, int budget) {
         int work = 0;
-        while (work < BATCH && (work == 0 || timeLeft.getAsBoolean())) {
+        while (work < Math.min(budget, BATCH) && (work == 0 || timeLeft.getAsBoolean())) {
             var expired = population.pollDestroyed(now, grace);
             if (expired != null) {
                 var node = nodes.get(expired);

@@ -7,6 +7,7 @@ import io.github.villagernations.core.domain.SettlementRegistry;
 import io.github.villagernations.core.domain.VillageSite;
 import io.github.villagernations.core.domain.Population;
 import io.github.villagernations.core.domain.Founding;
+import io.github.villagernations.core.domain.GuardEvents;
 import io.github.villagernations.core.domain.FactionService;
 import io.github.villagernations.core.domain.FactionEvent;
 import io.github.villagernations.core.domain.Reputation;
@@ -92,6 +93,22 @@ public final class WorldRuntime implements AutoCloseable {
     private Consumer<PlayerId> alignmentListener = ignored -> {};
     private WorldRepository repository;
     private boolean debug;
+    private GuardEvents guards;
+
+    /** Bind only after the registry and server-side entity lookup are ready. */
+    public GuardEvents configureGuards(BooleanSupplier enabled, java.util.function.IntSupplier cooldown,
+                                       GuardEvents.Witness witness, Consumer<GuardEvents.Transition> events) {
+        checkActive();
+        if (guards != null) throw new IllegalStateException("Duplicate guard session");
+        guards = new GuardEvents(registry(), populationStore(), this::active, this::tick, enabled, cooldown,
+            witness, () -> repository.markChanged(WorldRepository.Change.GUARD_EVENTS), events);
+        return guards;
+    }
+
+    public Optional<GuardEvents> guards() {
+        checkActive();
+        return Optional.ofNullable(guards);
+    }
 
     public WorldRuntime(WorldRepository repository, LongSupplier gameTime, Supplier<UUID> ids) {
         this(repository, gameTime, ids, event -> {});
@@ -190,7 +207,9 @@ public final class WorldRuntime implements AutoCloseable {
         long now = tick();
         long delay = grace.getAsLong();
         refreshFactions();
-        if (!graph.ready(now) && !populationStore().destructionDue(now, delay)) return 0;
+        int urgent = guards == null ? 0 : guards.tick(timeLeft);
+        if (!graph.ready(now) && !populationStore().destructionDue(now, delay)) return urgent;
+        if (urgent > 0 && !timeLeft.getAsBoolean()) return urgent;
         // Drain earlier faction transitions before appending each direct event. Deliver both only
         // after dirty tracking, preserving the same total order for every scheduler slice size.
         var committed = new java.util.ArrayList<Runnable>();
@@ -199,12 +218,12 @@ public final class WorldRuntime implements AutoCloseable {
         int work = graph.tick(now, politics.get(), populationStore(), delay, this::active, event -> {
             graph.factions().publish(collect);
             committed.add(() -> diplomaticEvents.accept(event));
-        }, aligned::add, timeLeft);
+        }, aligned::add, timeLeft, Diplomacy.BATCH - urgent);
         graph.factions().publish(collect);
         if (work > 0) repository.markChanged(WorldRepository.Change.DIPLOMACY);
         aligned.forEach(alignmentListener);
         committed.forEach(Runnable::run);
-        return work;
+        return work + urgent;
     }
 
     /** Only the authoritative adapter submits actions. There is no client write API. */
@@ -320,6 +339,8 @@ public final class WorldRuntime implements AutoCloseable {
     public void close() {
         checkThread();
         alignmentListener = ignored -> {};
+        if (guards != null) guards.close();
+        guards = null;
         queries.session = null;
         repository = null;
     }

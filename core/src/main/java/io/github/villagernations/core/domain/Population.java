@@ -49,6 +49,20 @@ public final class Population {
         }
     }
 
+    private int liveGuards;
+    private java.util.function.Consumer<NpcView> guardChange = ignored -> {};
+
+    public int liveGuards() { return liveGuards; }
+
+    void onGuardChange(java.util.function.Consumer<NpcView> listener) {
+        guardChange = listener;
+    }
+
+    private static boolean livingGuard(NpcView row) {
+        return row != null && row.form() == Form.GUARD && row.settlement().isPresent()
+            && row.presence() != Presence.DECEASED;
+    }
+
     private final SimulationScheduler abandoned = new SimulationScheduler();
     private final UUID world;
     private final Predicate<SettlementId> known;
@@ -146,6 +160,8 @@ public final class Population {
 
     private void put(NpcView row) {
         var previous = rows.put(row.id(), row);
+        if (livingGuard(previous)) liveGuards--;
+        if (livingGuard(row)) liveGuards++;
         if (previous != null) {
             physical.remove(previous.entityId());
             previous.settlement().ifPresent(id -> group(id).update(previous, -1));
@@ -168,6 +184,8 @@ public final class Population {
         put(next);
         if (old == null || !old.entityId().equals(next.entityId()) || !old.settlement().equals(next.settlement())
                 || old.form() != next.form() || persistent(old.presence()) != persistent(next.presence())) dirty.run();
+        if (livingGuard(old) && next.presence() == Presence.LOADED && (next.form() != Form.GUARD
+                || !old.entityId().equals(next.entityId()))) guardChange.accept(next);
         return next;
     }
 
@@ -205,11 +223,12 @@ public final class Population {
         if (tick < 0 || reason == Presence.LOADED) throw new IllegalArgumentException("Invalid departure");
         var old = entity(entity).orElse(null);
         if (old == null || old.presence() == Presence.DECEASED || old.presence() == reason) return;
-        change(new NpcView(old.id(), entity, old.settlement(), old.form(), reason));
+        var departed = change(new NpcView(old.id(), entity, old.settlement(), old.form(), reason));
         if (reason == Presence.DECEASED && old.form() != Form.IRON_GOLEM) old.settlement().ifPresent(id -> {
             var group = group(id);
             if (group.trackedFromFounding && group.members.isEmpty()) abandon(id, tick);
         });
+        if (livingGuard(old)) guardChange.accept(departed);
     }
 
     /** Prefer a parent's settlement at birth. Otherwise use a reproducible coin flip over sorted IDs. */

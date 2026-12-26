@@ -35,6 +35,10 @@ public final class SettlementRegistry {
     private final Map<String, Integer> suffixes = new HashMap<>();
 
     private final Territories territories = new Territories();
+    private final GuardBook guardBook = new GuardBook();
+
+    public GuardBook guardBook() { return guardBook; }
+
     private final Reputation reputation = new Reputation();
 
     private final Diplomacy diplomacy = new Diplomacy(this);

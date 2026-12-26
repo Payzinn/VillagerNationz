@@ -14,7 +14,7 @@ public interface WorldRepository {
         return registry().map(SettlementRegistry::snapshot);
     }
 
-    enum Change { SETTLEMENT, TERRITORY, POPULATION, DIPLOMACY, REPUTATION }
+    enum Change { SETTLEMENT, TERRITORY, POPULATION, DIPLOMACY, REPUTATION, GUARD_EVENTS }
 
     default void markChanged(Change change) { markChanged(); }
 
