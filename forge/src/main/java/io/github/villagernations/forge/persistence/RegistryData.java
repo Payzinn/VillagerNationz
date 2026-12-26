@@ -26,7 +26,7 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /** Canonical overworld registry shared by all dimensions of one server. */
 public final class RegistryData extends SavedData implements WorldRepository {
-    public static final int SCHEMA_VERSION = 11;
+    public static final int SCHEMA_VERSION = 12;
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(RegistryData.class);
     private static final String KEY = "villagernations";
     private SettlementRegistry state;
@@ -160,6 +160,9 @@ public final class RegistryData extends SavedData implements WorldRepository {
         if (version < 8 && tag.contains("diplomacy")) throw new IllegalArgumentException("Unexpected diplomacy");
         if (version >= 8) DiplomacyTags.read(tag, result.state.diplomacy(), version, result.population());
         if (version >= 11) result.state.diplomacy().factions().restore(tag.getByteArray("factions"));
+        if (version >= 12) {
+            result.state.guardBook().restore(GuardCodec.decode(tag.getByteArray("events")), result.state, result.population());
+        } else if (tag.contains("events")) throw new IllegalArgumentException("Events in old schema");
         result.generation = generation;
         result.setDirty(version < SCHEMA_VERSION);
         return result;
@@ -223,7 +226,7 @@ public final class RegistryData extends SavedData implements WorldRepository {
     public void save(WorldSnapshot next) {
         if (!next.equals(load().orElse(null))) {
             if ((residents != null && !residents.snapshot().isEmpty())
-                    || (state != null && (state.reputation().sequence() != 0
+                    || (state != null && (state.guardBook().snapshot().issued() != 0 || state.reputation().sequence() != 0
                         || state.diplomacy().diagnostics().totals().sequence() != 0))) {
                 throw new IllegalStateException("Cannot replace a populated registry");
             }

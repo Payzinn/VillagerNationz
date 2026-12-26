@@ -3,6 +3,7 @@ package io.github.villagernations.forge.bootstrap;
 import io.github.villagernations.core.application.WorldRuntime;
 import io.github.villagernations.forge.persistence.RegistryData;
 import io.github.villagernations.forge.population.Residents;
+import io.github.villagernations.forge.population.GuardPresence;
 import io.github.villagernations.forge.config.ModSettings;
 import io.github.villagernations.forge.reputation.ReputationEvents;
 import java.util.IdentityHashMap;
@@ -42,8 +43,13 @@ public final class ServerSessions {
                 event -> LOGGER.trace("Diplomacy transition #{} {}", event.sequence(), event.kind().typeId()));
             runtime.configureFactions(settings::factionsEnabled, settings::factionShare,
                 event -> LOGGER.trace("Faction transition #{} {}", event.sequence(), event.kind().typeId()));
+            var presence = new GuardPresence(server, runtime.worldId());
+            runtime.configureGuards(settings::guardEvents, settings::eventPause, presence,
+                event -> LOGGER.trace("Guard event transition #{} {}", event.sequence(), event.reason()));
+            var tracker = new Residents(runtime);
+            tracker.observeGuards(presence);
             sessions.put(server, runtime);
-            trackers.put(server, new Residents(runtime));
+            trackers.put(server, tracker);
             reputations.put(server, new ReputationEvents(runtime, id -> server.getPlayerList().getPlayer(id)));
             LOGGER.info("Villager Nations started in overworld, schema {}", RegistryData.SCHEMA_VERSION);
         } catch (IllegalStateException | IllegalArgumentException failure) {

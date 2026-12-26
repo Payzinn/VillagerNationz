@@ -1,6 +1,8 @@
 package io.github.villagernations.forge;
 
 import io.github.villagernations.api.VillagerNationsApi;
+import io.github.villagernations.api.model.PlayerId;
+import net.minecraftforge.event.server.ServerStoppingEvent;
 import io.github.villagernations.core.application.WorldRuntime;
 import io.github.villagernations.forge.bootstrap.ServerSessions;
 import io.github.villagernations.forge.command.Diagnostics;
@@ -111,6 +113,10 @@ public final class VillagerNationsMod {
         });
         bus.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
             if (Residents.supported(event.getEntity()) && event.getEntity().level() instanceof ServerLevel level) {
+                // Do not infer death in the census before Guard Villagers can convert the original.
+                if (GuardAdapter.guard(event.getEntity())) sessions.find(level.getServer()).ifPresent(r ->
+                    r.populationStore().entity(event.getEntity().getUUID()).ifPresent(row ->
+                        r.guards().ifPresent(g -> g.absent(row.id()))));
                 sessions.reputation(level.getServer()).ifPresent(r -> r.death(event));
             }
         });
@@ -141,15 +147,30 @@ public final class VillagerNationsMod {
                 });
             }
         });
+        bus.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> releaseTarget(event));
+        bus.addListener((PlayerEvent.PlayerChangedDimensionEvent event) -> releaseTarget(event));
+        bus.addListener((ServerStoppingEvent event) -> sessions.find(event.getServer())
+            .flatMap(WorldRuntime::guards).ifPresent(g -> g.stopping()));
         bus.addListener((ServerStoppedEvent event) -> sessions.stop(event.getServer()));
         bus.addListener((RegisterCommandsEvent event) ->
             Diagnostics.register(event.getDispatcher(), sessions, settings));
         LOGGER.info("Villager Nations initialized");
     }
 
+    private void releaseTarget(PlayerEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            sessions.find(player.server).flatMap(WorldRuntime::guards)
+                .ifPresent(g -> g.disconnected(new PlayerId(player.getUUID())));
+        }
+    }
+
     /** Server-thread lookup for trusted integrations. Empty outside a healthy server session. */
     public static Optional<VillagerNationsApi> api(MinecraftServer server) {
+        return runtime(server).map(WorldRuntime::queries);
+    }
+
+    static Optional<WorldRuntime> runtime(MinecraftServer server) {
         return ModList.get().<VillagerNationsMod>getModObjectById(MOD_ID)
-            .flatMap(mod -> mod.sessions.find(server)).map(WorldRuntime::queries);
+            .flatMap(mod -> mod.sessions.find(server));
     }
 }

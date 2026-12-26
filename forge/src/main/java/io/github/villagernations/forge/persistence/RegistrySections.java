@@ -10,6 +10,9 @@ import net.minecraft.nbt.*;
 final class RegistrySections {
     private static final Set<String> KEYS = Set.of("schemaVersion", "generation", "sites", "people", "politics",
         "ledger", "checksum");
+    private static final Set<String> EVENT_KEYS = Set.of("schemaVersion", "generation", "sites", "people",
+        "politics", "ledger", "events", "checksum");
+    private byte[] events;
     private byte[] sites;
     private byte[] people;
     private byte[] politics;
@@ -23,6 +26,7 @@ final class RegistrySections {
             case TERRITORY -> sites = null;
             case DIPLOMACY -> politics = null;
             case REPUTATION -> ledger = null;
+            case GUARD_EVENTS -> events = null;
         }
     }
 
@@ -58,6 +62,10 @@ final class RegistrySections {
             number(crc, bytes.length);
             crc.update(bytes, 0, bytes.length);
         }
+        if (version >= 12) {
+            number(crc, events.length);
+            crc.update(events);
+        }
         return crc.getValue();
     }
 
@@ -76,6 +84,7 @@ final class RegistrySections {
             ledger = ReputationCodec.encode(registry.reputation());
             sequence = registry.reputation().sequence();
         }
+        if (events == null) events = GuardCodec.encode(registry.guardBook().snapshot());
         var result = new CompoundTag();
         result.putInt("schemaVersion", RegistryData.SCHEMA_VERSION);
         result.putLong("generation", generation);
@@ -83,12 +92,14 @@ final class RegistrySections {
         result.putByteArray("people", people);
         result.putByteArray("politics", politics);
         result.putByteArray("ledger", ledger);
+        result.putByteArray("events", events);
         result.putLong("checksum", checksum(RegistryData.SCHEMA_VERSION, generation));
         return result;
     }
 
     static CompoundTag unpack(CompoundTag root) {
-        if (!KEYS.equals(root.getAllKeys()) || !root.contains("generation", Tag.TAG_LONG)
+        boolean current = root.getInt("schemaVersion") >= 12;
+        if (!(current ? EVENT_KEYS : KEYS).equals(root.getAllKeys()) || !root.contains("generation", Tag.TAG_LONG)
                 || root.getLong("generation") < 0 || !root.contains("checksum", Tag.TAG_LONG)) {
             throw new IllegalArgumentException("Invalid registry manifest");
         }
@@ -97,6 +108,7 @@ final class RegistrySections {
         parts.people = root.getByteArray("people");
         parts.politics = root.getByteArray("politics");
         parts.ledger = root.getByteArray("ledger");
+        if (current) parts.events = root.getByteArray("events");
         if (parts.checksum(root.getInt("schemaVersion"), root.getLong("generation")) != root.getLong("checksum")) {
             throw new IllegalArgumentException("Damaged or inconsistent registry generation");
         }
@@ -113,6 +125,7 @@ final class RegistrySections {
         result.put("population", census.get("population"));
         result.put("diplomacy", graph.get("diplomacy"));
         result.putByteArray("ledger", parts.ledger);
+        if (current) result.putByteArray("events", parts.events);
         return result;
     }
 }

@@ -3,6 +3,9 @@ package io.github.villagernations.forge.persistence;
 import io.github.villagernations.api.model.*;
 import io.github.villagernations.core.application.WorldRuntime;
 import io.github.villagernations.core.domain.Reputation;
+import io.github.villagernations.core.domain.GuardBook;
+import io.github.villagernations.core.domain.GuardEvents;
+import static io.github.villagernations.core.domain.GuardEvents.Result.*;
 import io.github.villagernations.core.domain.VillageSite;
 import io.github.villagernations.forge.VillagerNationsMod;
 import java.io.*;
@@ -140,7 +143,7 @@ public final class RegistryGameTests {
                 mixed = after.copy();
                 mixed.putLong("generation", registered.getLong("generation"));
                 reject(h, mixed);
-                for (String section : List.of("sites", "people", "politics", "ledger", "checksum")) {
+                for (String section : List.of("sites", "people", "politics", "ledger", "events", "checksum")) {
                     var partial = after.copy();
                     partial.remove(section);
                     reject(h, partial);
@@ -210,6 +213,156 @@ public final class RegistryGameTests {
                 "Corruption lost backup");
             Files.delete(path);
             h.assertTrue(!RegistryFile.absent(path), "Orphan backup treated as new world");
+        });
+    }
+
+    private static void checksum(CompoundTag root) throws IOException {
+        var crc = new java.util.zip.CRC32C();
+        try (var out = new DataOutputStream(new java.util.zip.CheckedOutputStream(OutputStream.nullOutputStream(), crc))) {
+            out.writeLong(root.getInt("schemaVersion"));
+            out.writeLong(root.getLong("generation"));
+            for (var key : List.of("sites", "people", "politics", "ledger", "events")) {
+                if (!root.contains(key)) continue;
+                var bytes = root.getByteArray(key);
+                out.writeLong(bytes.length);
+                out.write(bytes);
+            }
+        }
+        root.putLong("checksum", crc.getValue());
+    }
+
+    private static CompoundTag previousManifest(RegistryData data, int version) throws IOException {
+        var root = data.save(new CompoundTag());
+        root.remove("events");
+        root.putInt("schemaVersion", version);
+        if (version == 10) {
+            var graph = new CompoundTag();
+            graph.put("diplomacy", legacy(data).get("diplomacy"));
+            var bytes = new ByteArrayOutputStream();
+            NbtIo.write(graph, new DataOutputStream(bytes));
+            root.putByteArray("politics", bytes.toByteArray());
+        }
+        checksum(root);
+        return root;
+    }
+
+    @GameTest(template = "empty")
+    public static void guardSchemaChain(GameTestHelper h) throws IOException {
+        var data = new RegistryData();
+        data.save(new WorldSnapshot(new UUID(41, 5), 10, List.of(new SettlementView(
+            new SettlementId(new UUID(1, 2)), "Legacy"))));
+        for (int version = 1; version <= 11; version++) {
+            var old = version >= 10 ? previousManifest(data, version) : legacy(data);
+            old.putInt("schemaVersion", version);
+            if (version < 3) old.remove("population");
+            if (version < 6) {
+                old.remove("reputations");
+                old.remove("reputationSequence");
+            }
+            if (version < 8) old.remove("diplomacy");
+            if (version == 8) for (var key : List.of("skipped", "alignmentTurn", "retired", "alignments"))
+                old.getCompound("diplomacy").remove(key);
+            var original = old.copy();
+            var migrated = RegistryData.decode(old);
+            var current = migrated.save(new CompoundTag());
+            var copy = RegistryData.decode(current);
+            h.assertTrue(old.equals(original) && migrated.isDirty() && !copy.isDirty()
+                && current.getInt("schemaVersion") == 12 && current.equals(copy.save(new CompoundTag()))
+                && data.load().equals(copy.load()) && copy.registry().orElseThrow().guardBook().snapshot().issued() == 0,
+                "Invalid event migration from " + version);
+        }
+        h.succeed();
+    }
+
+    private static GuardEvents bind(WorldRuntime r, List<GuardEvents.Transition> events) {
+        return r.configureGuards(() -> true, () -> 100, new GuardEvents.Witness() {
+            public boolean present(NpcView npc, String dimension) { return true; }
+            public boolean online(PlayerId target, String dimension) { return true; }
+        }, events::add);
+    }
+
+    @GameTest(template = "empty")
+    public static void guardGenerations(GameTestHelper h) {
+        isolated(h, path -> {
+            boolean[] fail = {false};
+            var data = new RegistryData(new RegistryFile((from, to) -> {
+                if (fail[0] && to.equals(path)) throw new IOException("Injected before publication");
+                Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            }));
+            var events = new ArrayList<GuardEvents.Transition>();
+            try (var r = new WorldRuntime(data, () -> 40, UUID::randomUUID)) {
+                var home = r.observe(new VillageSite(new ChunkKey("minecraft:overworld", 4, 4),
+                    "test:guards", 65, 65, 65)).orElseThrow().id();
+                var g = bind(r, events);
+                var people = data.population();
+                var ids = List.of(new UUID(41, 1), new UUID(41, 2)).stream().map(uuid ->
+                    people.join(uuid, Optional.empty(), Optional.of(home), NpcView.Form.GUARD).orElseThrow().id()).toList();
+                ids.forEach(g::confirm);
+                var base = commit(h, path, data);
+                var request = new GuardBook.Request(g.nextKey(), home, ids, false,
+                    Optional.of(new PlayerId(new UUID(1, 7))), 500);
+                h.assertTrue(g.reserve(request) == RESERVED, "Missing reservation");
+                var reserved = commit(h, path, data);
+                for (String section : List.of("sites", "people", "politics", "ledger"))
+                    h.assertTrue(base.get(section).equals(reserved.get(section)), "Collateral change to " + section);
+                h.assertTrue(g.start(request.key()) == STARTED, "Missing activation");
+                var active = commit(h, path, data);
+                h.assertTrue(read(RegistryFile.backup(path)).equals(reserved), "Lost reserved generation");
+                var damaged = active.copy();
+                damaged.getByteArray("events")[0] ^= 1;
+                reject(h, damaged);
+                for (var bad : List.of(new NpcId(UUID.randomUUID()), ids.get(0))) {
+                    var snap = data.registry().orElseThrow().guardBook().snapshot();
+                    var wrong = new GuardBook.Request(request.key(), home, List.of(ids.get(0), bad), false,
+                        request.target(), 500);
+                    var invalid = active.copy();
+                    invalid.putByteArray("events", GuardCodec.encode(new GuardBook.Snapshot(snap.issued(), snap.sequence(),
+                        snap.lastTick(), snap.expired(), snap.last(), List.of(new GuardBook.Assignment(wrong, 40, true)),
+                        Map.of())));
+                    checksum(invalid);
+                    reject(h, invalid);
+                }
+                for (var original : List.of(reserved, active)) {
+                    var restarted = RegistryData.decode(original);
+                    var recovered = new ArrayList<GuardEvents.Transition>();
+                    try (var next = new WorldRuntime(restarted, () -> 4000, UUID::randomUUID)) {
+                        var service = bind(next, recovered);
+                        h.assertTrue(recovered.isEmpty() && service.stats().available() == 0, "Replay from disk");
+                        service.tick(() -> true);
+                        h.assertTrue(recovered.size() == 1 && recovered.get(0).reason() == RESTART
+                            && service.stats().assigned() == 0 && service.reserve(request) == STALE, "Live stale request");
+                        // The chunk lags the registry. Only one original arrives, then the second.
+                        for (var id : ids) {
+                            var row = restarted.population().find(id).orElseThrow();
+                            restarted.population().join(row.entityId(), Optional.of(id), row.settlement(), row.form());
+                            service.confirm(id);
+                        }
+                        h.assertTrue(service.stats().available() == 2, "Unblocked originals were lost");
+                    }
+                    var again = RegistryData.decode(restarted.save(new CompoundTag()));
+                    try (var next = new WorldRuntime(again, () -> 4001, UUID::randomUUID)) {
+                        var service = bind(next, recovered);
+                        service.tick(() -> true);
+                        h.assertTrue(service.reserve(new GuardBook.Request(service.nextKey(), home, ids, false,
+                            request.target(), 5000)) == PAUSED && recovered.size() == 1, "Pause or final lost");
+                    }
+                }
+                people.leave(people.find(ids.get(0)).orElseThrow().entityId(), NpcView.Presence.DECEASED, 40);
+                fail[0] = true;
+                try {
+                    data.save(path.toFile());
+                    h.fail("Unpublished death reported saved");
+                } catch (UncheckedIOException expected) {
+                    h.assertTrue(data.isDirty() && read(path).equals(active) && read(RegistryFile.backup(path)).equals(active),
+                        "Split publication");
+                }
+                fail[0] = false;
+                var finalTag = commit(h, path, data);
+                var restored = RegistryData.decode(finalTag);
+                h.assertTrue(restored.population().liveGuards() == 1 && restored.registry().orElseThrow()
+                    .guardBook().snapshot().pending().isEmpty() && events.size() == 3 && events.get(2).reason() == DEATH,
+                    "Death and release did not commit together");
+            }
         });
     }
 

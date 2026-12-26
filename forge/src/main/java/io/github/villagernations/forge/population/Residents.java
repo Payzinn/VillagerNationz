@@ -19,7 +19,7 @@ import net.minecraft.world.entity.npc.Villager;
 
 /** One instance per server thread. Queue entries are removed on leave, including cancelled conversions. */
 public final class Residents {
-    private static final String TAG = "villagernations";
+    static final String TAG = "villagernations";
     private static final int BATCH = 64;
     private record Arrival(LivingEntity entity, Optional<SettlementId> inherited) {}
     private final Map<UUID, Arrival> pending = new LinkedHashMap<>();
@@ -28,6 +28,12 @@ public final class Residents {
     private final Founders founders;
     private final BeltSync belts = new BeltSync();
     public BeltSync belts() { return belts; }
+
+    private GuardPresence presence;
+
+    public void observeGuards(GuardPresence presence) {
+        this.presence = Objects.requireNonNull(presence);
+    }
 
     private final GuardAdapter guards = new GuardAdapter();
 
@@ -89,6 +95,7 @@ public final class Residents {
         var status = reason == Entity.RemovalReason.KILLED ? NpcView.Presence.DECEASED
             : reason == Entity.RemovalReason.DISCARDED ? NpcView.Presence.UNKNOWN : NpcView.Presence.UNLOADED;
         runtime.populationStore().leave(id, status, entity.level().getGameTime());
+        if (presence != null) presence.departed(runtime, id);
     }
 
     public void convert(LivingEntity before, LivingEntity after) {
@@ -128,6 +135,8 @@ public final class Residents {
             if (entity instanceof Villager || GuardAdapter.guard(entity)) belts.assign(entity, runtime, row);
         }
         if (!data.equals(entity.getPersistentData().get(TAG))) entity.getPersistentData().put(TAG, data);
+        if (presence != null && GuardAdapter.guard(entity) && row.settlement().isPresent())
+            runtime.guards().orElseThrow().confirm(row.id());
     }
 
     private void attach(Arrival arrival, long grace) {
@@ -135,6 +144,7 @@ public final class Residents {
         if (entity.isRemoved() || !(entity.level() instanceof ServerLevel level)) return;
         var pop = runtime.populationStore();
         var existing = pop.entity(entity.getUUID());
+        if (presence != null && !presence.admissible(runtime, entity, tag(entity), existing)) return;
         if (entity instanceof ZombieVillager && existing.isEmpty()) return;
         var owner = existing.flatMap(NpcView::settlement).or(arrival::inherited);
         if (owner.isEmpty() && !(entity instanceof ZombieVillager)) {

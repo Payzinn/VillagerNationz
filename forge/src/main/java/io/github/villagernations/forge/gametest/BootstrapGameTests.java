@@ -51,7 +51,7 @@ public final class BootstrapGameTests {
         var operator = server.createCommandSourceStack().withPermission(4);
         for (String command : List.of("vn debug", "vn validate", "vn debug", "vn settlement list",
                 "vn territory info", "vn territory validate", "vn territory debug", "vn diplomacy debug",
-                "vn faction list", "vn faction debug")) {
+                "vn faction list", "vn faction debug", "vn events")) {
             try {
                 helper.assertTrue(dispatcher.execute(command, operator) == 1, "Operator command failed");
             } catch (CommandSyntaxException failure) {

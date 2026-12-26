@@ -28,6 +28,13 @@ public final class Diagnostics {
             .then(TerritoryCommands.tree(sessions))
             .then(DiplomacyCommands.tree(sessions))
             .then(FactionCommands.tree(sessions))
+            .then(Commands.literal("events").executes(c -> SettlementCommands.run(c.getSource(), sessions, r -> {
+                var s = r.guards().orElseThrow().stats();
+                c.getSource().sendSuccess(() -> Component.translatable("message.villagernations.events",
+                    s.reserved(), s.active(), s.live(), s.available(), s.assigned(), s.waiting(),
+                    s.conflicts(), s.expired(), s.maxDelay(), refusal(s.lastRefusal())), false);
+                return 1;
+            })))
             .then(Commands.literal("reputation").then(Commands.argument("player", UuidArgument.uuid())
                 .then(Commands.argument("settlement", UuidArgument.uuid()).executes(c ->
                     SettlementCommands.run(c.getSource(), sessions, r -> {
@@ -46,6 +53,30 @@ public final class Diagnostics {
                     })))))
             .then(Commands.literal("debug").executes(context -> execute(context.getSource(), sessions, true)))
             .then(Commands.literal("validate").executes(context -> execute(context.getSource(), sessions, false))));
+    }
+
+    private static Component refusal(io.github.villagernations.core.domain.GuardEvents.Result reason) {
+        if (reason == null) return Component.translatable("message.villagernations.event.none");
+        return Component.translatable(switch (reason) {
+            case DISABLED -> "message.villagernations.event.disabled";
+            case ABSENT -> "message.villagernations.event.absent";
+            case CONFLICT -> "message.villagernations.event.conflict";
+            case TARGET_LEFT -> "message.villagernations.event.target_left";
+            case WRONG_WORLD -> "message.villagernations.event.wrong_world";
+            case STALE -> "message.villagernations.event.stale";
+            case CHANGED -> "message.villagernations.event.changed";
+            case INVALID_GROUP -> "message.villagernations.event.invalid_group";
+            case INVALID_TIME -> "message.villagernations.event.invalid_time";
+            case CAPACITY -> "message.villagernations.event.capacity";
+            case UNAVAILABLE -> "message.villagernations.event.unavailable";
+            case BUSY -> "message.villagernations.event.busy";
+            case NO_ALLIANCE -> "message.villagernations.event.no_alliance";
+            case WRONG_DIMENSION -> "message.villagernations.event.wrong_dimension";
+            case DESTROYED -> "message.villagernations.event.destroyed";
+            case PAUSED -> "message.villagernations.event.paused";
+            case WRONG_PHASE -> "message.villagernations.event.wrong_phase";
+            default -> "message.villagernations.event.none";
+        });
     }
 
     private static Component status(Standing.Status status) {

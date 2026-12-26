@@ -19,6 +19,8 @@ public final class ModSettings {
 
     private final ForgeConfigSpec.IntValue territoryTicks;
     private final ForgeConfigSpec.BooleanValue expansion, factions;
+    private final ForgeConfigSpec.BooleanValue guardEvents;
+    private final ForgeConfigSpec.IntValue eventPause;
     private final ForgeConfigSpec.IntValue factionShare;
     private final ForgeConfigSpec.ConfigValue<String> tiers;
     private final ForgeConfigSpec.IntValue trades;
@@ -59,6 +61,9 @@ public final class ModSettings {
             .defineInRange("reputationTradesPerDay", ReputationRules.DEFAULT.tradesPerDay(), 1, 100);
         gifts = world.translation("config.villagernations.reputation_gifts")
             .defineInRange("reputationGiftPointsPerDay", ReputationRules.DEFAULT.giftPointsPerDay(), 1, 100);
+        guardEvents = world.translation("config.villagernations.guard_events").define("guardEventsEnabled", true);
+        eventPause = world.translation("config.villagernations.event_pause")
+            .defineInRange("eventPauseTicks", 200, 1, 2400000);
         factions = world.translation("config.villagernations.factions").define("factionsEnabled", true);
         factionShare = world.translation("config.villagernations.faction_share")
             .defineInRange("factionReputationPercent", 75, 0, 100);
@@ -103,6 +108,8 @@ public final class ModSettings {
     private volatile ReputationRules currentRules = ReputationRules.DEFAULT;
 
     public boolean factionsEnabled() { return factions.get(); }
+    public boolean guardEvents() { return guardEvents.get(); }
+    public int eventPause() { return eventPause.get(); }
     public int factionShare() { return factionShare.get(); }
     public DiplomacyRules diplomacy() { return currentDiplomacy; }
     public ReputationRules reputation() { return currentRules; }
